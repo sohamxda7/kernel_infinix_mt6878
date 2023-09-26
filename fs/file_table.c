@@ -59,6 +59,14 @@ static inline void file_free(struct file *f)
 	call_rcu(&f->f_rcuhead, file_free_rcu);
 }
 
+/* Free a file that was never opened, without going through task_work. */
+void release_empty_file(struct file *f)
+{
+	WARN_ON_ONCE(f->f_mode & FMODE_OPENED);
+	WARN_ON_ONCE(atomic_long_cmpxchg(&f->f_count, 1, 0) != 1);
+	file_free(f);
+}
+
 /*
  * Return the total number of open files in the system
  */

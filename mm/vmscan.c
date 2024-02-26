@@ -2810,7 +2810,7 @@ skip_folio_referenced:
 
 static unsigned int reclaim_folio_list(struct list_head *folio_list,
 				      struct pglist_data *pgdat,
-				      void *private)
+				      void *private, bool ignore_references)
 {
 	struct reclaim_stat dummy_stat;
 	unsigned int nr_reclaimed;
@@ -2823,7 +2823,8 @@ static unsigned int reclaim_folio_list(struct list_head *folio_list,
 		.no_demotion = 1,
 	};
 
-	nr_reclaimed = shrink_folio_list(folio_list, pgdat, &sc, &dummy_stat, false);
+	nr_reclaimed = shrink_folio_list(folio_list, pgdat, &sc, &dummy_stat,
+					 ignore_references);
 	if (private) {
 		trace_android_rvh_reclaim_folio_list(folio_list, private);
 	} else {
@@ -2837,7 +2838,8 @@ static unsigned int reclaim_folio_list(struct list_head *folio_list,
 	return nr_reclaimed;
 }
 
-unsigned long __reclaim_pages(struct list_head *folio_list, void *private)
+unsigned long __reclaim_pages(struct list_head *folio_list, void *private,
+			      bool ignore_references)
 {
 	int nid;
 	unsigned int nr_reclaimed = 0;
@@ -2859,11 +2861,13 @@ unsigned long __reclaim_pages(struct list_head *folio_list, void *private)
 			continue;
 		}
 
-		nr_reclaimed += reclaim_folio_list(&node_folio_list, NODE_DATA(nid), private);
+		nr_reclaimed += reclaim_folio_list(&node_folio_list, NODE_DATA(nid),
+						   private, ignore_references);
 		nid = folio_nid(lru_to_folio(folio_list));
 	} while (!list_empty(folio_list));
 
-	nr_reclaimed += reclaim_folio_list(&node_folio_list, NODE_DATA(nid), private);
+	nr_reclaimed += reclaim_folio_list(&node_folio_list, NODE_DATA(nid), private,
+					   ignore_references);
 
 	memalloc_noreclaim_restore(noreclaim_flag);
 
@@ -2872,7 +2876,7 @@ unsigned long __reclaim_pages(struct list_head *folio_list, void *private)
 
 unsigned long reclaim_pages(struct list_head *folio_list)
 {
-	return __reclaim_pages(folio_list, NULL);
+	return __reclaim_pages(folio_list, NULL, false);
 }
 EXPORT_SYMBOL_GPL(reclaim_pages);
 

@@ -106,6 +106,15 @@ void deactivate_file_folio(struct folio *folio);
 void folio_activate(struct folio *folio);
 bool madvise_free_try_prepare_folio(struct folio *folio, int nr_mappings);
 
+struct unlink_vma_file_batch {
+	int count;
+	struct vm_area_struct *vmas[8];
+};
+
+void unlink_file_vma_batch_init(struct unlink_vma_file_batch *);
+void unlink_file_vma_batch_add(struct unlink_vma_file_batch *, struct vm_area_struct *);
+void unlink_file_vma_batch_final(struct unlink_vma_file_batch *);
+
 void free_pgtables(struct mmu_gather *tlb, struct maple_tree *mt,
 		   struct vm_area_struct *start_vma, unsigned long floor,
 		   unsigned long ceiling, unsigned long start_t,

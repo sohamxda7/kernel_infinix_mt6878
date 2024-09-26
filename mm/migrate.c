@@ -591,6 +591,11 @@ void folio_migrate_flags(struct folio *newfolio, struct folio *folio)
 	if (folio_test_idle(folio))
 		folio_set_idle(newfolio);
 
+#ifdef CONFIG_LRU_GEN
+	set_mask_bits(&newfolio->flags, LRU_REFS_MASK,
+		      READ_ONCE(folio->flags) & LRU_REFS_MASK);
+#endif
+
 	/*
 	 * Copy NUMA information to the new page, to prevent over-eager
 	 * future migrations of this same page.

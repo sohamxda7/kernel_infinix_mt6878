@@ -1382,6 +1382,46 @@ int madvise_set_anon_name(struct mm_struct *mm, unsigned long start,
 				 madvise_vma_anon_name);
 }
 #endif /* CONFIG_ANON_VMA_NAME */
+#ifdef CONFIG_PER_VMA_LOCK
+/*
+ * MADV_DONTNEED on a range inside one anonymous VMA of the caller only needs
+ * that VMA to stay as it is, so take its lock instead of mmap_lock. Returns
+ * false when the caller has to go the mmap_lock way, which also reports the
+ * errors.
+ */
+static bool madvise_dontneed_vma_locked(struct mm_struct *mm,
+					unsigned long start, unsigned long end,
+					int behavior)
+{
+	struct vm_area_struct *vma;
+	bool done = false;
+
+	/* untagged_addr() of another process is only stable under mmap_lock */
+	if (behavior != MADV_DONTNEED || mm != current->mm)
+		return false;
+
+	vma = lock_vma_under_rcu(mm, start);
+	if (!vma)
+		return false;
+
+	/* userfaultfd_remove() needs mmap_lock */
+	if (end <= vma->vm_end && vma_is_anonymous(vma) &&
+	    !userfaultfd_armed(vma) && can_madv_lru_vma(vma)) {
+		madvise_dontneed_single_vma(vma, start, end);
+		done = true;
+	}
+	vma_end_read(vma);
+	return done;
+}
+#else
+static bool madvise_dontneed_vma_locked(struct mm_struct *mm,
+					unsigned long start, unsigned long end,
+					int behavior)
+{
+	return false;
+}
+#endif
+
 /*
  * The madvise(2) system call.
  *
@@ -1485,6 +1525,9 @@ int do_madvise(struct mm_struct *mm, unsigned long start, size_t len_in, int beh
 	if (behavior == MADV_HWPOISON || behavior == MADV_SOFT_OFFLINE)
 		return madvise_inject_error(behavior, start, start + len_in);
 #endif
+
+	if (madvise_dontneed_vma_locked(mm, start, end, behavior))
+		return 0;
 
 	write = madvise_need_mmap_write(behavior);
 	if (write) {

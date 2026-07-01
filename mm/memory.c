@@ -3557,7 +3557,9 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 		 *
 		 * KSM doesn't necessarily raise the folio refcount.
 		 */
-		if (folio_test_ksm(folio) || folio_ref_count(folio) > 3)
+		if (folio_test_ksm(folio) ||
+		    folio_ref_count(folio) > 1 + !folio_test_lru(folio) +
+					       folio_test_swapcache(folio))
 			goto copy;
 		if (!folio_test_lru(folio))
 			/*

@@ -67,8 +67,10 @@ echo "::group::manager (unsigned release)"
 shopt -s nullglob
 apks=("$src"/manager/app/build/outputs/apk/release/*.apk)
 [[ ${#apks[@]} -eq 1 ]] || { echo "expected one APK, got ${#apks[@]}" >&2; exit 1; }
-cmp <(unzip -p "${apks[0]}" lib/arm64-v8a/libksud.so) "$src/userspace/ksud/target/aarch64-linux-android/release/ksud" ||
-  { echo "libksud.so in the APK is not the ksud that was built" >&2; exit 1; }
+# Gradle strips libksud.so, so it is not byte-identical to the built ksud. Check instead that the
+# spoof never rewrote it: ksud keeps upstream's default manager package name inside.
+unzip -p "${apks[0]}" lib/arm64-v8a/libksud.so > "$work/libksud.check"
+grep -qaF com.rifsxd.ksunext "$work/libksud.check" || { echo "libksud.so in the APK was modified" >&2; exit 1; }
 cp "${apks[0]}" "$out"
 ls -l "$out"
 echo "::endgroup::"

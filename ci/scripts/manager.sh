@@ -36,6 +36,15 @@ git -C "$src" update-ref refs/remotes/origin/dev "$KSU_BASE"
 [[ $((30000 + $(git -C "$src" rev-list --count "$KSU_BASE"))) == "$KSU_VERSION" ]] || { echo "version mismatch" >&2; exit 1; }
 echo "::endgroup::"
 
+# Spoof first: the script rewrites every file under manager/, so it must run before the
+# ksud binary is copied in (a binary rewritten by sed no longer runs).
+if [[ ${SPOOF:-0} == 1 ]]; then
+  echo "::group::spoof the package name (upstream manager/spoof)"
+  (cd "$src/manager" && bash ./spoof)
+  if grep -rqF com.rifsxd.ksunext "$src/manager/app/src"; then echo "spoof left the original package name" >&2; exit 1; fi
+  echo "::endgroup::"
+fi
+
 echo "::group::ksud (aarch64)"
 llvm=$ndk/toolchains/llvm/prebuilt/linux-x86_64
 sysroot=$llvm/sysroot
@@ -53,18 +62,13 @@ mkdir -p "$src/manager/app/src/main/jniLibs/arm64-v8a"
 cp "$src/userspace/ksud/target/aarch64-linux-android/release/ksud" "$src/manager/app/src/main/jniLibs/arm64-v8a/libksud.so"
 echo "::endgroup::"
 
-if [[ ${SPOOF:-0} == 1 ]]; then
-  echo "::group::spoof the package name (upstream manager/spoof)"
-  (cd "$src/manager" && bash ./spoof)
-  if grep -rqF com.rifsxd.ksunext "$src/manager/app/src"; then echo "spoof left the original package name" >&2; exit 1; fi
-  echo "::endgroup::"
-fi
-
 echo "::group::manager (unsigned release)"
 (cd "$src/manager" && ./gradlew --no-daemon -q clean assembleRelease)
 shopt -s nullglob
 apks=("$src"/manager/app/build/outputs/apk/release/*.apk)
 [[ ${#apks[@]} -eq 1 ]] || { echo "expected one APK, got ${#apks[@]}" >&2; exit 1; }
+cmp <(unzip -p "${apks[0]}" lib/arm64-v8a/libksud.so) "$src/userspace/ksud/target/aarch64-linux-android/release/ksud" ||
+  { echo "libksud.so in the APK is not the ksud that was built" >&2; exit 1; }
 cp "${apks[0]}" "$out"
 ls -l "$out"
 echo "::endgroup::"

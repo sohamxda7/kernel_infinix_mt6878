@@ -1,0 +1,49 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+index 57ab30f74..c3bfa2c88 100644
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -144,6 +144,7 @@ filegroup(
+ 
+ define_common_kernels(target_configs = {
+     "kernel_aarch64": {
++        "system_trusted_key": "android/gki_stock_module_cert.pem",
+         "kmi_symbol_list_strict_mode": True,
+         "module_implicit_outs": get_gki_modules_list("arm64"),
+         "kmi_symbol_list": "android/abi_gki_aarch64",
+diff --git a/android/gki_stock_module_cert.pem b/android/gki_stock_module_cert.pem
+new file mode 100644
+index 000000000..b57ad17f3
+--- /dev/null
++++ b/android/gki_stock_module_cert.pem
+@@ -0,0 +1,31 @@
++-----BEGIN CERTIFICATE-----
++MIIFSTCCAzGgAwIBAgIUU0JoJ2dhK3se4MpAFQPbd3PaxE8wDQYJKoZIhvcNAQEF
++BQAwLjEsMCoGA1UEAwwjQnVpbGQgdGltZSBhdXRvZ2VuZXJhdGVkIGtlcm5lbCBr
++ZXkwIBcNMjYwNjEwMDUwNTQyWhgPMjEyNjA1MTcwNTA1NDJaMC4xLDAqBgNVBAMM
++I0J1aWxkIHRpbWUgYXV0b2dlbmVyYXRlZCBrZXJuZWwga2V5MIICIjANBgkqhkiG
++9w0BAQEFAAOCAg8AMIICCgKCAgEAnPf74Acb5nfAu5WxK9MQKspSOPP40QtAIlee
++2xarjxV/CAOi5ZNnMvP6uXsADl2mXJFE7iFJEkGTyPFFWocT1il4PNH6ScQp7fO7
++7esfZIzROpbBfiCUY8cqYJTgskxiGdgkDXkCa5IPQ04duLCBCyROTVqpOJH5A6Zh
++Fw6WVx0DC4RjhJnpNwQdrTtUWGIj60cerNhIBYBV+SHrNcB0cG149D2AFGIvDoWN
++IR6NoW8mCL8wdSWvW0VU9oD+iKZ+9aai47i794kUPgwzjwwE6gbpWV91BBvTKk3n
++YoGrWjpOM2naENDnCsBLOKiMk+dicRhGC26WgHvbWGDSxXyECfRjAAUSSZmcHeFy
++kG4xUWxJd7IxLV/sH6cWJmecZvBEWHsdpuTEcvV1GGxyx520Cs6FygmCzFp/I5o4
++U4IGIuUz0OV5r6OZSLTrBO57FrG834cXRKD5ine14WcEC4E/Wmy0NzgjqHjFUHCC
++fdH2ab1EeSOJTDRmCQ7rnEb3GGD2QjvucY7lwsgn8s7KML1P6664HPZRDG34mOGr
++xNPmGwBUfRrUfhA7dpL520EgpYpAUSTU7CmHgr+tVsTvxfK55CbqU1NH2x1jIz8y
++nwIhK4EByE+/wYsHMgBQVlpWeqrEo8IH1e3+7zpNInmTvB3ERzqOWqF5tKEGCfWG
++pc/DbVsCAwEAAaNdMFswDAYDVR0TAQH/BAIwADALBgNVHQ8EBAMCB4AwHQYDVR0O
++BBYEFC1OuQdTw5htfU2XdYBPbkYEjcuOMB8GA1UdIwQYMBaAFC1OuQdTw5htfU2X
++dYBPbkYEjcuOMA0GCSqGSIb3DQEBBQUAA4ICAQA7fpqWSDJ1ypX4xW5ke8teAlVo
++LSO733T76CJt+k2ja40f0V5MJ9ww+MF9SIYdfsQ8rak29fBj3eDQ5p4972OXsmzx
++ivhmPQ2SH18ogAbSi1/tvghRtvp9MNPRzp0mUuN02J8wu793S8Om6bBEsluyyShp
++/Bhdfav5ZSJuGeW5mC0NhstCMYv3lCAYTPiC/PlsHvyolNotAa0mcu4mmLIJEbvS
++mQkjD7pLfljOFdkLkKgFzZn+sQrf1c5WuuEpfULFBiCrzqpGhf6mHXiVS2kLI/X1
++ZDYESaTH7eEog85RVHF2PDMi//tGoYKLZFCPcMo4JPfg1gSBAHEuOpsGCaafo9Wj
++Kwl4gPsfOD7v3rS5dMCgbI+MDb5wx8UVcVQQbD+jds1bdoLnhtgWc+tH7GAlGoFy
++QxgnOz5aqnTel9QZxu4E5+mIiIaJ1HnVaxOI4sryQG5bGd1zKfHfZYdrUjVNpay9
++WXv/ipPrDuPNLkUecQ0FOk0nUEDPlJsQoxoZ7TXm5UD9ZzXmD7RBU/Ef3DrF7WhY
++dSqYslPJc4TBqRdN5BYlM4BJf6PBg0wEfTPqyUe4I370ibrzcWRm3GO4AItKb4Nw
++ELSdXT4Q8lEyT3xsmUvOVmTCMawXb1e/V+WMp026v3QYdeqZsbYvXy5ljnaWUgh4
++PljGgV+4CpYrS7SKEQ==
++-----END CERTIFICATE-----

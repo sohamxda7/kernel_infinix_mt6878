@@ -1,0 +1,20 @@
+diff --git a/kleaf/common_kernels.bzl b/kleaf/common_kernels.bzl
+index ac2d488..5aa00ba 100644
+--- a/kleaf/common_kernels.bzl
++++ b/kleaf/common_kernels.bzl
+@@ -638,6 +638,7 @@ def _define_common_kernel(
+         kmi_symbol_list_add_only = None,
+         module_implicit_outs = None,
+         protected_exports_list = None,
++        system_trusted_key = None,
+         protected_modules_list = None,
+         gki_system_dlkm_modules = None,
+         make_goals = None,
+@@ -710,6 +711,7 @@ def _define_common_kernel(
+     )
+ 
+     kernel_build(
++        system_trusted_key = system_trusted_key,
+         name = name,
+         srcs = [name + "_sources"],
+         outs = outs,

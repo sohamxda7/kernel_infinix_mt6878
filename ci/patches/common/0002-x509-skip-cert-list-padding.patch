@@ -1,0 +1,20 @@
+diff --git a/crypto/asymmetric_keys/x509_loader.c b/crypto/asymmetric_keys/x509_loader.c
+--- a/crypto/asymmetric_keys/x509_loader.c
++++ b/crypto/asymmetric_keys/x509_loader.c
+@@ -15,6 +15,16 @@ int x509_load_certificate_list(const u8 cert_list[],
+ 	p = cert_list;
+ 	end = p + list_size;
+ 	while (p < end) {
++		/* certs/system_certificates.S pads the build's own cert with
++		 * ".balign 8". With CONFIG_MODULE_SIG=y the whole list is passed
++		 * here, so skip that zero padding instead of giving up on the
++		 * extra certs (CONFIG_SYSTEM_TRUSTED_KEYS) that follow it.
++		 */
++		if (*p == 0) {
++			p++;
++			continue;
++		}
++
+ 		/* Each cert begins with an ASN.1 SEQUENCE tag and must be more
+ 		 * than 256 bytes in size.
+ 		 */

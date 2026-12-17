@@ -1,0 +1,148 @@
+android_rvh_after_enqueue_task	rvh	struct rq *rq, struct task_struct *p, int flags
+android_rvh_arm64_serror_panic	rvh	struct pt_regs *regs, unsigned long esr
+android_rvh_audio_usb_offload_disconnect	rvh	struct usb_interface *intf
+android_rvh_can_migrate_task	rvh	struct task_struct *p, int dst_cpu, int *can_migrate
+android_rvh_check_preempt_tick	rvh	struct task_struct *p, unsigned long *ideal_runtime, bool *skip_preempt, unsigned long delta_exec, struct cfs_rq *cfs_rq, struct sched_entity *curr, unsigned int granularity
+android_rvh_check_preempt_wakeup	rvh	struct rq *rq, struct task_struct *p, bool *preempt, bool *nopreempt, int wake_flags, struct sched_entity *se, struct sched_entity *pse, int next_buddy_marked, unsigned int granularity
+android_rvh_cpu_cgroup_attach	rvh	struct cgroup_taskset *tset
+android_rvh_cpu_cgroup_online	rvh	struct cgroup_subsys_state *css
+android_rvh_cpufreq_transition	rvh	struct cpufreq_policy *policy
+android_rvh_cpu_overutilized	rvh	int cpu, int *overutilized
+android_rvh_dequeue_task	rvh	struct rq *rq, struct task_struct *p, int flags
+android_rvh_dequeue_task_fair	rvh	struct rq *rq, struct task_struct *p, int flags
+android_rvh_do_undefinstr	rvh	struct pt_regs *regs, unsigned long esr
+android_rvh_enqueue_task	rvh	struct rq *rq, struct task_struct *p, int flags
+android_rvh_enqueue_task_fair	rvh	struct rq *rq, struct task_struct *p, int flags
+android_rvh_find_busiest_group	rvh	struct sched_group *busiest, struct rq *dst_rq, int *out_balance
+android_rvh_find_busiest_queue	rvh	int dst_cpu, struct sched_group *group, struct cpumask *env_cpus, struct rq **busiest, int *done
+android_rvh_find_energy_efficient_cpu	rvh	struct task_struct *p, int prev_cpu, int sync, int *new_cpu
+android_rvh_find_lowest_rq	rvh	struct task_struct *p, struct cpumask *local_cpu_mask, int ret, int *lowest_cpu
+android_rvh_find_new_ilb	rvh	struct cpumask *nohz_idle_cpus_mask, int *ilb
+android_rvh_flush_task	rvh	struct task_struct *prev
+android_rvh_get_nohz_timer_target	rvh	int *cpu, bool *done
+android_rvh_iommu_limit_align_shift	rvh	struct iova_domain *iovad, unsigned long size, unsigned long *shift
+android_rvh_is_cpu_allowed	rvh	struct task_struct *p, int cpu, bool *allowed
+android_rvh_new_task_stats	rvh	struct task_struct *p
+android_rvh_post_init_entity_util_avg	rvh	struct sched_entity *se
+android_rvh_replace_next_task_fair	rvh	struct rq *rq, struct task_struct **p, struct sched_entity **se, bool *repick, bool simple, struct task_struct *prev
+android_rvh_rto_next_cpu	rvh	int rto_cpu, struct cpumask *rto_mask, int *cpu
+android_rvh_sched_cpu_starting	rvh	int cpu
+android_rvh_sched_fork	rvh	struct task_struct *p
+android_rvh_sched_fork_init	rvh	struct task_struct *p
+android_rvh_sched_newidle_balance	rvh	struct rq *this_rq, struct rq_flags *rf, int *pulled_task, int *done
+android_rvh_schedule	rvh	unsigned int sched_mode, struct task_struct *prev, struct task_struct *next, struct rq *rq
+android_rvh_select_task_rq_rt	rvh	struct task_struct *p, int prev_cpu, int sd_flag, int wake_flags, int *new_cpu
+android_rvh_set_cpus_allowed_by_task	rvh	const struct cpumask *cpu_valid_mask, const struct cpumask *new_mask, struct task_struct *p, unsigned int *dest_cpu
+android_rvh_set_task_cpu	rvh	struct task_struct *p, unsigned int new_cpu
+android_rvh_tick_entry	rvh	struct rq *rq
+android_rvh_try_to_wake_up	rvh	struct task_struct *p
+android_rvh_try_to_wake_up_success	rvh	struct task_struct *p
+android_rvh_ufs_complete_init	rvh	struct ufs_hba *hba
+android_rvh_ufs_reprogram_all_keys	rvh	struct ufs_hba *hba, int *err
+android_rvh_update_cpu_capacity	rvh	int cpu, unsigned long *capacity
+android_rvh_wake_up_new_task	rvh	struct task_struct *p
+android_vh_alloc_pages_reclaim_bypass	vh	gfp_t gfp_mask, int order, int alloc_flags, int migratetype, struct page **page
+android_vh_alloc_pages_slowpath	vh	gfp_t gfp_mask, unsigned int order, unsigned long delta
+android_vh_alter_futex_plist_add	vh	struct plist_node *node, struct plist_head *head, bool *already_on_hb
+android_vh_alter_mutex_list_add	vh	struct mutex *lock, struct mutex_waiter *waiter, struct list_head *list, bool *already_on_list
+android_vh_alter_rwsem_list_add	vh	struct rwsem_waiter *waiter, struct rw_semaphore *sem, bool *already_on_list
+android_vh_arch_set_freq_scale	vh	const struct cpumask *cpus, unsigned long freq, unsigned long max, unsigned long *scale
+android_vh_audio_usb_offload_connect	vh	struct usb_interface *intf, struct snd_usb_audio *chip
+android_vh_binder_alloc_new_buf_locked	vh	size_t size, size_t *free_async_space, int is_async
+android_vh_binder_preset	vh	struct hlist_head *hhead, struct mutex *lock
+android_vh_binder_proc_transaction_finish	vh	struct binder_proc *proc, struct binder_transaction *t, struct task_struct *binder_th_task, bool pending_async, bool sync
+android_vh_binder_reply	vh	struct binder_proc *target_proc, struct binder_proc *proc, struct binder_thread *thread, struct binder_transaction_data *tr
+android_vh_binder_restore_priority	vh	struct binder_transaction *t, struct task_struct *task
+android_vh_binder_thread_read	vh	struct list_head **list, struct binder_proc *proc, struct binder_thread *thread
+android_vh_binder_trans	vh	struct binder_proc *target_proc, struct binder_proc *proc, struct binder_thread *thread, struct binder_transaction_data *tr
+android_vh_binder_transaction_received	vh	struct binder_transaction *t, struct binder_proc *proc, struct binder_thread *thread, uint32_t cmd
+android_vh_binder_wait_for_work	vh	bool do_proc_work, struct binder_thread *tsk, struct binder_proc *proc
+android_vh_build_sched_domains	vh	bool has_asym
+android_vh_cgroup_attach	vh	struct cgroup_subsys *ss, struct cgroup_taskset *tset
+android_vh_check_uninterrupt_tasks	vh	struct task_struct *t, unsigned long timeout, bool *need_check
+android_vh_check_uninterrupt_tasks_done	vh	void *unused
+android_vh_cpufreq_fast_switch	vh	struct cpufreq_policy *policy, unsigned int *target_freq, unsigned int old_target_freq
+android_vh_cpu_idle_enter	vh	int *state, struct cpuidle_device *dev
+android_vh_cpu_idle_exit	vh	int state, struct cpuidle_device *dev
+android_vh_do_send_sig_info	vh	int sig, struct task_struct *killer, struct task_struct *dst
+android_vh_dump_throttled_rt_tasks	vh	int cpu, u64 clock, ktime_t rt_period, u64 rt_runtime, s64 rt_period_timer_expires
+android_vh_dup_task_struct	vh	struct task_struct *tsk, struct task_struct *orig
+android_vh_exit_check	vh	struct task_struct *p
+android_vh_free_task	vh	struct task_struct *p
+android_vh_free_unref_page_bypass	vh	struct page *page, int order, int migratetype, bool *bypass
+android_vh_iommu_iovad_alloc_iova	vh	struct device *dev, struct iova_domain *iovad, dma_addr_t iova, size_t size
+android_vh_iommu_iovad_free_iova	vh	struct iova_domain *iovad, dma_addr_t iova, size_t size
+android_vh_is_fpsimd_save	vh	struct task_struct *prev, struct task_struct *next
+android_vh_kvmalloc_node_use_vmalloc	vh	size_t size, gfp_t *kmalloc_flags, bool *use_vmalloc
+android_vh_madvise_cold_pageout_skip	vh	struct vm_area_struct *vma, struct page *page, bool pageout, bool *need_skip
+android_vh_mem_cgroup_alloc	vh	struct mem_cgroup *memcg
+android_vh_mem_cgroup_css_offline	vh	struct cgroup_subsys_state *css, struct mem_cgroup *memcg
+android_vh_mem_cgroup_css_online	vh	struct cgroup_subsys_state *css, struct mem_cgroup *memcg
+android_vh_mem_cgroup_free	vh	struct mem_cgroup *memcg
+android_vh_mem_cgroup_id_remove	vh	struct mem_cgroup *memcg
+android_vh_mmc_attach_sd	vh	struct mmc_host *host, int err
+android_vh_mmc_blk_mq_rw_recovery	vh	struct mmc_card *card
+android_vh_mmc_gpio_cd_irqt	vh	struct mmc_host *host
+android_vh_mutex_can_spin_on_owner	vh	struct mutex *lock, int *retval
+android_vh_mutex_wait_start	vh	struct mutex *lock
+android_vh_page_should_be_protected	vh	struct folio *folio, unsigned long nr_scanned, s8 priority, u64 *ext, int *should_protect
+android_vh_psi_group	vh	struct psi_group *group
+android_vh_record_mutex_lock_starttime	vh	struct task_struct *tsk, unsigned long settime_jiffies
+android_vh_record_rtmutex_lock_starttime	vh	struct task_struct *tsk, unsigned long settime_jiffies
+android_vh_record_rwsem_lock_starttime	vh	struct task_struct *tsk, unsigned long settime_jiffies
+android_vh_rmqueue_bulk_bypass	vh	unsigned int order, struct per_cpu_pages *pcp, int migratetype, struct list_head *list
+android_vh_rtmutex_wait_start	vh	struct rt_mutex_base *lock
+android_vh_rwsem_can_spin_on_owner	vh	struct rw_semaphore *sem, bool *ret
+android_vh_rwsem_read_wait_start	vh	struct rw_semaphore *sem
+android_vh_rwsem_wake	vh	struct rw_semaphore *sem
+android_vh_rwsem_write_wait_start	vh	struct rw_semaphore *sem
+android_vh_sched_pelt_multiplier	vh	unsigned int old, unsigned int cur, int *ret
+android_vh_scheduler_tick	vh	struct rq *rq
+android_vh_setscheduler_uclamp	vh	struct task_struct *tsk, int clamp_id, unsigned int value
+android_vh_set_task_comm	vh	struct task_struct *p
+android_vh_set_wake_flags	vh	int *wake_flags, unsigned int *mode
+android_vh_should_alloc_pages_retry	vh	gfp_t gfp_mask, int order, int *alloc_flags, int migratetype, struct zone *preferred_zone, struct page **page, bool *should_alloc_retry
+android_vh_should_memcg_bypass	vh	struct mem_cgroup *memcg, int priority, bool *bypass
+android_vh_show_resume_epoch_val	vh	u64 resume_cycles
+android_vh_show_suspend_epoch_val	vh	u64 suspend_ns, u64 suspend_cycles
+android_vh_shrink_slab_bypass	vh	gfp_t gfp_mask, int nid, struct mem_cgroup *memcg, int priority, bool *bypass
+android_vh_sync_txn_recvd	vh	struct task_struct *tsk, struct task_struct *from
+android_vh_tune_scan_type	vh	enum scan_balance *scan_type
+android_vh_tune_swappiness	vh	int *swappiness
+android_vh_ufs_check_int_errors	vh	struct ufs_hba *hba, bool queue_eh_work
+android_vh_ufs_clock_scaling	vh	struct ufs_hba *hba, bool *force_out, bool *force_scaling, bool *scale_up
+android_vh_ufs_compl_command	vh	struct ufs_hba *hba, struct ufshcd_lrb *lrbp
+android_vh_ufs_fill_prdt	vh	struct ufs_hba *hba, struct ufshcd_lrb *lrbp, unsigned int segments, int *err
+android_vh_ufs_mcq_abort	vh	struct ufs_hba *hba, struct scsi_cmnd *cmd, int *ret
+android_vh_ufs_prepare_command	vh	struct ufs_hba *hba, struct request *rq, struct ufshcd_lrb *lrbp, int *err
+android_vh_ufs_send_command	vh	struct ufs_hba *hba, struct ufshcd_lrb *lrbp
+android_vh_ufs_send_tm_command	vh	struct ufs_hba *hba, int tag, int str_t
+android_vh_ufs_send_uic_command	vh	struct ufs_hba *hba, const struct uic_command *ucmd, int str_t
+android_vh_ufs_update_sdev	vh	struct scsi_device *sdev
+android_vh_ufs_update_sysfs	vh	struct ufs_hba *hba
+android_vh_ufs_use_mcq_hooks	vh	struct ufs_hba *hba, bool *use_mcq
+android_vh_watchdog_timer_softlockup	vh	int duration, struct pt_regs *regs, bool is_panic
+block_bio_queue	tp	struct bio *bio
+block_rq_complete	tp	struct request *rq, blk_status_t error, unsigned int nr_bytes
+block_rq_insert	tp	struct request *rq
+block_rq_issue	tp	struct request *rq
+block_rq_merge	tp	struct request *rq
+block_rq_requeue	tp	struct request *rq
+cpu_frequency	tp	unsigned int frequency, unsigned int cpu_id
+gpu_mem_total	tp	uint32_t gpu_id, uint32_t pid, uint64_t size
+ipi_entry	tp	const char *reason
+ipi_raise	tp	const struct cpumask *mask, const char *reason
+mmap_lock_acquire_returned	tp	struct mm_struct *mm, const char *memcg_path, bool write, bool success
+mmap_lock_released	tp	struct mm_struct *mm, const char *memcg_path, bool write
+mmap_lock_start_locking	tp	struct mm_struct *mm, const char *memcg_path, bool write
+pelt_rt_tp	tp	struct rq *rq
+pelt_se_tp	tp	struct sched_entity *se
+sched_stat_blocked	tp	struct task_struct *tsk, u64 delay
+sched_stat_iowait	tp	struct task_struct *tsk, u64 delay
+sched_stat_runtime	tp	struct task_struct *tsk, u64 runtime, u64 vruntime
+sched_stat_wait	tp	struct task_struct *tsk, u64 delay
+sched_switch	tp	bool preempt, struct task_struct *prev, struct task_struct *next, unsigned int prev_state
+sched_update_nr_running_tp	tp	struct rq *rq, int change
+sched_waking	tp	struct task_struct *p
+task_newtask	tp	struct task_struct *task, unsigned long clone_flags
+task_rename	tp	struct task_struct *task, const char *comm

@@ -1,0 +1,410 @@
+name: release
+
+# Every 6 hours: look for a new Google android14-6.1-lts merge tag (a new Linux 6.1
+# release). A new one is built with KernelSU-Next and SUSFS, checked against every
+# stock module of both phones, and released automatically with the matching manager.
+#
+# Jobs and what each may do:
+#   detect    read-only: newest Linux tag, KernelSU-Next and SUSFS heads, versions
+#   kernel    read-only, no secrets: build (ThinLTO), AnyKernel3 zip, every gate
+#   manager   read-only, no secrets: build the KernelSU-Next manager APKs, normal and spoofed (unsigned)
+#   sign      signing key only (environment "release"): sign the APK, check the kernel accepts it
+#   notes     read-only: changelog, release notes, update.json, checksums
+#   attest    signs build provenance for every release file
+#   release   contents: write: verify, create the GitHub release (draft, check, publish)
+#   announce  Telegram secrets only (environment "release")
+#   alert     on any failure: GitHub issue and a Telegram notice; nothing is released
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild the newest Linux version even if it is already released"
+        type: boolean
+        default: false
+      publish:
+        description: "Publish (GitHub release, Telegram). Off = build and check only"
+        type: boolean
+        default: true
+
+permissions: {}
+
+# A check-only run never queues in front of a publishing one.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && !inputs.publish && 'check' || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    if: github.repository == 'sohamxda7/kernel_infinix_mt6878' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.d.outputs.build }}
+      tag: ${{ steps.d.outputs.tag }}
+      tag_sha: ${{ steps.d.outputs.tag_sha }}
+      release_tag: ${{ steps.d.outputs.release_tag }}
+      ksu_sha: ${{ steps.d.outputs.ksu_sha }}
+      ksu_base: ${{ steps.d.outputs.ksu_base }}
+      ksu_version: ${{ steps.d.outputs.ksu_version }}
+      ksu_tag: ${{ steps.d.outputs.ksu_tag }}
+      ksu_uapi: ${{ steps.d.outputs.ksu_uapi }}
+      susfs_sha: ${{ steps.d.outputs.susfs_sha }}
+      susfs_version: ${{ steps.d.outputs.susfs_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: d
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force && 'true' || 'false' }}
+          REPO: ${{ github.repository }}
+        run: python3 -I -B ci/scripts/detect.py --repo "$REPO" --force "$FORCE" --github-output "$GITHUB_OUTPUT"
+
+  kernel:
+    needs: detect
+    if: needs.detect.result == 'success' && needs.detect.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.detect.outputs.tag }}
+      TAG_SHA: ${{ needs.detect.outputs.tag_sha }}
+      RELEASE_TAG: ${{ needs.detect.outputs.release_tag }}
+      KSU_SHA: ${{ needs.detect.outputs.ksu_sha }}
+      KSU_VERSION: ${{ needs.detect.outputs.ksu_version }}
+      KSU_TAG: ${{ needs.detect.outputs.ksu_tag }}
+      KSU_UAPI: ${{ needs.detect.outputs.ksu_uapi }}
+      SUSFS_SHA: ${{ needs.detect.outputs.susfs_sha }}
+      SUSFS_VERSION: ${{ needs.detect.outputs.susfs_version }}
+      REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs from detect
+        run: |
+          [[ $TAG =~ ^android14-6\.1\.[0-9]+_r00$ ]]
+          [[ $TAG_SHA =~ ^[0-9a-f]{40}$ && $KSU_SHA =~ ^[0-9a-f]{40}$ && $SUSFS_SHA =~ ^[0-9a-f]{40}$ ]]
+          [[ $RELEASE_TAG =~ ^v6\.1\.[0-9]+(-[0-9]+)?$ ]]
+          [[ $KSU_VERSION =~ ^3[0-9]{4}$ && $KSU_TAG =~ ^v[0-9.]+$ && $SUSFS_VERSION =~ ^v[0-9.]+$ && $KSU_UAPI =~ ^[0-9]+$ ]]
+
+      - name: Free disk space and pick the work disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell \
+                      /usr/share/swift /usr/local/julia* /opt/az /usr/local/share/chromium
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          best=""; bestfree=0
+          for d in /mnt "$HOME"; do
+            f=$(df --output=avail -BG "$d" 2>/dev/null | tail -1 | tr -dc 0-9)
+            if [ -n "$f" ] && [ "$f" -gt "$bestfree" ]; then best=$d; bestfree=$f; fi
+          done
+          [ "$bestfree" -ge 35 ] || { echo "only ${bestfree} GB free; need 35"; exit 1; }
+          sudo mkdir -p "$best/work" && sudo chown "$USER" "$best/work"
+          echo "WORK=$best/work" >> "$GITHUB_ENV"
+          echo "building in $best/work (${bestfree} GB free)"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends repo lz4 xz-utils openssl patch
+          git config --global user.name sohamxda7
+          git config --global user.email sohamxda7@users.noreply.github.com
+          git config --global color.ui false
+
+      - name: Fetch AnyKernel3 (pinned commit)
+        run: |
+          url=$(python3 -I -c 'import json;print(json.load(open("ci/pins.json"))["anykernel3"]["url"])')
+          commit=$(python3 -I -c 'import json;print(json.load(open("ci/pins.json"))["anykernel3"]["commit"])')
+          git init -q "$WORK/ak3"
+          git -C "$WORK/ak3" fetch -q --depth=1 "$url" "$commit"
+          git -C "$WORK/ak3" checkout -q FETCH_HEAD
+          [ "$(git -C "$WORK/ak3" rev-parse HEAD)" = "$commit" ]
+
+      - name: Build (Google kernel + KernelSU-Next + SUSFS, ThinLTO)
+        run: bash ci/scripts/build.sh "$WORK" "$TAG" "$TAG_SHA"
+
+      - name: Package
+        run: >
+          python3 -I -B ci/scripts/package.py --dist "$WORK/dist" --ak3 "$WORK/ak3"
+          --pkg "$WORK/pkg" --release-tag "$RELEASE_TAG" --tag "$TAG" --tag-sha "$TAG_SHA"
+          --repo "$REPO" --run-url "$RUN_URL"
+
+      - name: Our scripts and check data are unchanged after the build
+        run: git diff --exit-code HEAD -- ci .github && test -z "$(git status --porcelain -- ci .github)"
+
+      - name: Gates (every stock module of both phones, cert, tracepoints, config, KernelSU-Next, zip)
+        run: >
+          python3 -I -B ci/scripts/gates.py --src "$WORK/src" --dist "$WORK/dist"
+          --pkg "$WORK/pkg" --ak3 "$WORK/ak3" --tag "$TAG" --tag-sha "$TAG_SHA"
+          --report "$WORK/pkg/release/gates-report.json"
+
+      - name: Collect
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp -- "$WORK"/pkg/release/* "$GITHUB_WORKSPACE/out/"
+          ls -l "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
+
+  manager:
+    needs: detect
+    if: needs.detect.result == 'success' && needs.detect.outputs.build == 'true'
+    strategy:
+      matrix:
+        spoof: ["0", "1"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      KSU_SHA: ${{ needs.detect.outputs.ksu_sha }}
+      KSU_BASE: ${{ needs.detect.outputs.ksu_base }}
+      KSU_VERSION: ${{ needs.detect.outputs.ksu_version }}
+      SPOOF: ${{ matrix.spoof }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the KernelSU-Next manager (unsigned)
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          mkdir -p out
+          bash ci/scripts/manager.sh "$RUNNER_TEMP" out/manager-unsigned.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manager-unsigned-${{ matrix.spoof }}
+          path: out/manager-unsigned.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  sign:
+    needs: [detect, manager]
+    if: needs.manager.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    env:
+      KSU_VERSION: ${{ needs.detect.outputs.ksu_version }}
+      KSU_TAG: ${{ needs.detect.outputs.ksu_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manager-unsigned-0
+          path: in/normal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manager-unsigned-1
+          path: in/spoofed
+      - name: Sign and check both managers
+        env:
+          KSUN_KEYSTORE_B64: ${{ secrets.KSUN_KEYSTORE_B64 }}
+          KSUN_KEYSTORE_PASSWORD: ${{ secrets.KSUN_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p out
+          SPOOFED=0 bash ci/scripts/sign_apk.sh in/normal/manager-unsigned.apk "out/KernelSU-Next-Manager-$KSU_TAG-$KSU_VERSION.apk"
+          SPOOFED=1 bash ci/scripts/sign_apk.sh in/spoofed/manager-unsigned.apk "out/KernelSU-Next-Manager-$KSU_TAG-$KSU_VERSION-spoofed.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manager
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
+
+  notes:
+    needs: [detect, kernel, sign]
+    if: needs.kernel.result == 'success' && needs.sign.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      REPO: ${{ github.repository }}
+      KSU_TAG: ${{ needs.detect.outputs.ksu_tag }}
+      SUSFS_VERSION: ${{ needs.detect.outputs.susfs_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manager
+          path: out
+      - name: Re-check the kernel in the zip (clean job, no upstream code runs here)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends lz4 > /dev/null
+          k=$RUNNER_TEMP/k && mkdir -p "$k"
+          unzip -p out/MT6878-GKI-*-AnyKernel3-*.zip Image.lz4 > "$k/Image.lz4"
+          lz4 -dqf "$k/Image.lz4" "$k/Image"
+          python3 -I -B ci/scripts/gates.py --ksu-only "$k"
+          unzip -p out/MT6878-GKI-*-AnyKernel3-*.zip anykernel.sh > "$k/anykernel.sh"
+          if grep -E "@[A-Z_]+@" "$k/anykernel.sh"; then echo "anykernel.sh not substituted"; exit 1; fi
+      - name: Changelog, release notes, update.json, checksums
+        run: |
+          python3 -I -B ci/scripts/notes.py --rel out --repo "$REPO"
+          python3 -I -B ci/scripts/gates.py --privacy-only out
+          cd out
+          rm -f SHA256SUMS.txt
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt"
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cat NOTES.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
+
+  attest:
+    needs: [detect, notes]
+    if: needs.notes.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Verify checksums
+        run: cd out && sha256sum -c SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+
+  release:
+    needs: [detect, attest]
+    if: >-
+      needs.attest.result == 'success' &&
+      (github.event_name == 'schedule' || inputs.publish)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: read
+      issues: write
+    env:
+      RELEASE_TAG: ${{ needs.detect.outputs.release_tag }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Verify checksums and provenance
+        run: |
+          [[ $RELEASE_TAG =~ ^v6\.1\.[0-9]+(-[0-9]+)?$ ]]
+          cd out
+          sha256sum -c SHA256SUMS.txt
+          for f in *; do
+            gh attestation verify "./$f" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" \
+              --cert-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+          done
+          echo "all $(find . -maxdepth 1 -type f | wc -l) files verified"
+      - name: Create the release (draft, check, publish)
+        run: |
+          state=$(gh release view "$RELEASE_TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = false ]; then echo "already published"; exit 0; fi
+          if [ "$state" = true ]; then gh release delete "$RELEASE_TAG" --repo "$REPO" --yes; fi
+          gh release create "$RELEASE_TAG" --repo "$REPO" --draft --target "$GITHUB_SHA" \
+            --title "MT6878 GKI ${RELEASE_TAG#v} · KernelSU-Next · SUSFS" --notes-file out/NOTES.md
+          gh release upload "$RELEASE_TAG" --repo "$REPO" out/*
+          want=$(find out -maxdepth 1 -type f | wc -l)
+          have=$(gh release view "$RELEASE_TAG" --repo "$REPO" --json assets --jq '.assets | length')
+          [ "$want" = "$have" ] || { echo "asset count $have != $want"; exit 1; }
+          gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false --latest
+          gh release view "$RELEASE_TAG" --repo "$REPO" --json isDraft,isImmutable --jq '.'
+      - name: Close the failure issue, if any
+        run: |
+          for n in $(gh issue list --repo "$REPO" --state open --author app/github-actions --search "Release run failed in:title" --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$REPO" --comment "Fixed: $RELEASE_TAG was released."
+          done
+
+  announce:
+    needs: [detect, release]
+    if: needs.release.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - run: cd out && sha256sum -c SHA256SUMS.txt
+      - name: Post to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: bash ci/scripts/telegram.sh release out
+
+  alert:
+    needs: [detect, kernel, manager, sign, notes, attest, release, announce]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TAG: ${{ needs.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or update an issue
+        id: issue
+        env:
+          RELEASED: ${{ needs.release.result == 'success' }}
+        run: |
+          title="Release run failed"
+          if [ "$RELEASED" = true ]; then what="The GitHub release was published; the Telegram post failed. Re-run the failed job."
+          else what="Nothing was released."; fi
+          body="Run: $RUN_URL
+          Upstream tag: ${TAG:-unknown}
+          $what"
+          n=$(gh issue list --repo "$REPO" --state open --author app/github-actions --search "$title in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"; echo "new=false" >> "$GITHUB_OUTPUT"
+          else gh issue create --repo "$REPO" --title "$title" --body "$body"; echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Tell the Telegram channel (once per open issue, only when nothing was released)
+        if: steps.issue.outputs.new == 'true' && needs.release.result != 'success' && (github.event_name == 'schedule' || inputs.publish)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+        run: bash ci/scripts/telegram.sh failure "$RUN_URL"

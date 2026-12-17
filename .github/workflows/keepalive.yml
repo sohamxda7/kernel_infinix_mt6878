@@ -1,0 +1,28 @@
+name: keepalive
+
+# GitHub pauses scheduled workflows in a public repository after 60 days
+# without activity. Linux releases are usually weekly, but to be safe this
+# re-enables the scheduled workflows once a month.
+on:
+  schedule:
+    - cron: "41 3 1 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  keepalive:
+    if: github.repository == 'sohamxda7/kernel_infinix_mt6878'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          for wf in release.yml keepalive.yml; do
+            gh api -X PUT "repos/$REPO/actions/workflows/$wf/enable"
+            echo "enabled $wf"
+          done

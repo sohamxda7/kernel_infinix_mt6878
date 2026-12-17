@@ -1,0 +1,58 @@
+name: lint
+
+# Runs on every push and pull request. No secrets, read-only token.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint (pinned, sha256-checked)
+        run: |
+          url=https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          curl -fsSL -o /tmp/al.tgz "$url"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/al.tgz" | sha256sum -c -
+          tar -xzf /tmp/al.tgz -C /tmp actionlint
+          /tmp/actionlint -color
+
+      - name: zizmor (workflow security audit, pinned wheel hash)
+        run: |
+          python3 -m venv /tmp/z
+          echo "zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151" > /tmp/z.txt
+          /tmp/z/bin/pip install -q --only-binary=:all: --require-hashes -r /tmp/z.txt
+          /tmp/z/bin/zizmor --offline --min-severity low .github/workflows
+
+      - name: shellcheck
+        run: shellcheck ci/scripts/*.sh ci/anykernel/anykernel.sh
+
+      - name: python syntax
+        run: python3 -I -B -m py_compile ci/scripts/*.py
+
+      - name: pins.json and feed files are valid JSON
+        run: |
+          python3 -I -c 'import json; json.load(open("ci/pins.json"))'
+          for f in feed/*.json; do [ -e "$f" ] && python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$f"; done; true
+
+      - name: self-tests (module gate, negative tests)
+        run: python3 -I -B ci/scripts/selftest.py
+
+      - name: no secrets or private data in the tree
+        run: |
+          if git grep -nE '[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}' -- . ':!ci/checks'; then exit 1; fi
+          if git grep -nIE '(/home/|BEGIN (RSA |EC )?PRIVATE KEY)' -- . ':!ci/checks' ':!.github/workflows/lint.yml' ':!ci/scripts/gates.py'; then exit 1; fi

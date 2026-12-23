@@ -144,6 +144,7 @@ filegroup(
 
 define_common_kernels(target_configs = {
     "kernel_aarch64": {
+        "system_trusted_key": "android/gki_stock_module_cert.pem",
         "kmi_symbol_list_strict_mode": True,
         "module_implicit_outs": get_gki_modules_list("arm64"),
         "kmi_symbol_list": "android/abi_gki_aarch64",

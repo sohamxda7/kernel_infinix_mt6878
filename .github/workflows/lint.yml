@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   lint:
+    name: Lint and self-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -28,7 +29,7 @@ jobs:
       - name: actionlint (pinned, sha256-checked)
         run: |
           url=https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          curl -fsSL -o /tmp/al.tgz "$url"
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/al.tgz "$url"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/al.tgz" | sha256sum -c -
           tar -xzf /tmp/al.tgz -C /tmp actionlint
           /tmp/actionlint -color
@@ -38,13 +39,16 @@ jobs:
           python3 -m venv /tmp/z
           echo "zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151" > /tmp/z.txt
           /tmp/z/bin/pip install -q --only-binary=:all: --require-hashes -r /tmp/z.txt
-          /tmp/z/bin/zizmor --offline --min-severity low .github/workflows
+          /tmp/z/bin/zizmor --offline --persona auditor .github/workflows
 
       - name: shellcheck
-        run: shellcheck ci/scripts/*.sh ci/anykernel/*.sh
+        run: shellcheck -x ci/scripts/*.sh ci/anykernel/*.sh
 
-      - name: python syntax
-        run: python3 -I -B -m py_compile ci/scripts/*.py
+      - name: ruff (Python lint, pinned wheel hash)
+        run: |
+          echo "ruff==0.17.8 --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824" > /tmp/r.txt
+          /tmp/z/bin/pip install -q --only-binary=:all: --require-hashes -r /tmp/r.txt
+          /tmp/z/bin/ruff check --isolated --target-version py310 --line-length 140 --select E,F,W,B,PLE --ignore E741,B905 ci/scripts
 
       - name: pins are valid JSON
         run: |

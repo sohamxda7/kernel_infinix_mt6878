@@ -641,6 +641,7 @@ class World:
                                           "uapi/ksu.h": ["api"], "LICENSE": ["GPL"], "docs/art.svg": ["not ours to share"]})
         self.ksu = commit(self.bakasu, "two")
         self.sus = self.susfs_release("v1.0.0", "hook one")
+        self.write(self.mainline, "before", **{"b.c": self.text["b.c"]})
         self.fix = self.author(self.mainline, "mm: fix a thing", **{"b.c": self.edited("b.c", 5, "fixed")})
 
     @staticmethod
@@ -740,6 +741,13 @@ def t_history(tmp):
             gate("G13", False, name, *args)
             git(c, "reset", "-q", "--hard", "HEAD~1")
         gate("G13", True, "without the cherry-pick", *args)
+        w.pick(w.fix, "BACKPORT: mm: fix a thing", "Real Author <real@localhost>")
+        put(os.path.join(c, "c.c"), "something else\n")
+        git(c, *OWNER, "commit", "-qa", "--amend", "--no-edit")
+        gate("G13", False, "a cherry-pick that changes a file upstream does not", *args)
+        with swapped(PINS=dict(w.pins(head), backport_extra_files={"BACKPORT: mm: fix a thing": ["c.c"]})):
+            gate("G13", True, "the same with that file reviewed", *args)
+        git(c, "reset", "-q", "--hard", "HEAD~1")
         put(os.path.join(c, "a.c"), "\n".join(w.edited("a.c", 30, "tampered hook")) + "\n")
         git(c, *OWNER, "commit", "-qa", "--amend", "--no-edit")
         gate("G13", False, "a SUSFS import that is not the published patch", *args)
@@ -1192,7 +1200,7 @@ def t_watch(tmp):
         check("watcher: another Linux series is an error", True)
 
 
-def t_accept(_tmp):
+def t_accept(tmp):
     """What the job with write access takes from the build job."""
     old = json.loads(json.dumps(gates.PINS))
     new = json.loads(json.dumps(old))
@@ -1226,6 +1234,13 @@ def t_accept(_tmp):
         check(f"release job refuses {name}", broken(change) != [])
     check("release job refuses another project in the manifest",
           accept.problems(old, new, xml, moved.replace("1" * 40, "2" * 40), seen) != [])
+    out = os.path.join(tmp, "accept")
+    shutil.copytree(os.path.join(ROOT, "ci"), out, ignore=shutil.ignore_patterns("checks", "scripts", "__pycache__"))
+    env = dict(os.environ, BASE=old["base"]["sha"], SUSFS=old["susfs"]["sha"], BAKASU=old["bakasu"]["sha"], BAKASU_TAG=old["bakasu"]["tag"])
+    for pins, want in ((old, 0), (dict(old, size_tolerance_percent=90), 1)):
+        put(os.path.join(out, "pins.json"), json.dumps(pins))
+        r = subprocess.run([sys.executable, "-I", "-B", os.path.join(HERE, "accept.py"), out], env=env, capture_output=True)
+        check(f"accept.py ends with {want}", r.returncode == want and (b"REFUSED" in r.stderr) == bool(want))
 
 
 def t_retry(tmp):

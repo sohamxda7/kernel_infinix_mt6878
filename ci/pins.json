@@ -69,6 +69,22 @@
  "protected_export_allow": [
   "vendor_dlkm/bluetooth.ko"
  ],
+ "backport_extra_files": {
+  "BACKPORT: tcp: fix IPv4/IPv6 type confusion on receive": [
+   "net/ipv4/tcp_ipv4.c"
+  ],
+  "BACKPORT: mm: madvise: pageout: ignore references rather than clearing young": [
+   "include/linux/swap.h"
+  ],
+  "BACKPORT: mm: kvmalloc: make kmalloc fast path real fast path": [
+   "mm/util.c"
+  ],
+  "BACKPORT: kbuild: Add AutoFDO support for Clang build": [
+   "arch/arm64/kernel/vdso/Makefile",
+   "arch/arm64/kvm/hyp/nvhe/Makefile",
+   "drivers/firmware/efi/libstub/Makefile"
+  ]
+ },
  "own_commits": {
   "android: Trust the stock module-signing certificate": {
    "files": [

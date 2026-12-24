@@ -557,10 +557,14 @@ def g_history(src, bakasu, susfs, mainline):
             problems += [f"{tag}: {p}" for p in susfs_problems(common, susfs, sha)]
         elif picked:
             count["picked"] += 1
-            # log, not show: this repository holds commits without their files
+            # log, not show: this repository holds commits and file lists, not the files
             real = gtext(mainline, "log", "-1", "--format=%s%x00%an <%ae>", picked[-1]).rstrip("\n").split("\0")
             if [PREFIX.sub("", subject), author] != real:
                 problems.append(f"{tag} by {author}: upstream says {real}")
+            extra = set(changed_files(common, f"{sha}~1", sha)) - set(changed_files(mainline, f"{picked[-1]}~1", picked[-1]))
+            extra -= set(PINS["backport_extra_files"].get(subject, []))
+            if extra:
+                problems.append(f"{tag}: changes files the upstream commit does not: {sorted(extra)[:3]}")
         elif subject in own:
             count["own"] += 1
             seen.add(subject)

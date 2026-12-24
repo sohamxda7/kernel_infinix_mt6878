@@ -29,7 +29,7 @@ picked() {
 }
 mapfile -t linus < <(picked 0)
 mapfile -t google < <(picked 1)
-get=(git -C "$work/mainline" fetch -q --no-tags --depth=1 --filter=tree:0)
+get=(git -C "$work/mainline" fetch -q --no-tags --depth=2 --filter=blob:none)  # with file lists, without files
 [ ${#linus[@]} -eq 0 ] || retry "${get[@]}" https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux "${linus[@]}"
 [ ${#google[@]} -eq 0 ] || retry "${get[@]}" "$(pin base.url)" "${google[@]}"
 echo "${#linus[@]} commits from Linux, ${#google[@]} from Android"

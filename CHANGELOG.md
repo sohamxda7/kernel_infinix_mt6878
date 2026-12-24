@@ -2,6 +2,16 @@
 
 One entry per release. Everything not listed stays as it was in the release before.
 
+## 6.1.196-20261224-2
+
+The kernel has a name now: **Predator**. Same kernel code as Release 1.
+
+- `uname -r` ends in **-Predator**
+- **Safer zip:** it saves your current `boot` to `/sdcard/Predator`, reads back what it wrote, and puts the old image back
+  if the two differ
+- **Root code gets a human check:** new BakaSU and SUSFS versions go out only after a person has approved them. New Linux
+  versions still come by themselves
+
 ## 6.1.196-20261224
 
 Release 1: Google's newest kernel, rooted, tuned for battery and speed.

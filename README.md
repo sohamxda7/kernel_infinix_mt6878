@@ -1,9 +1,9 @@
-# MT6878 GKI kernel · Infinix Note 50s 5G+ and Note 50x 5G
+# Predator Kernel · Infinix Note 50s 5G+ and Note 50x 5G
 
 **Google's newest 6.1 kernel. Tuned for battery and speed. Root built in.**
 One zip for both phones, rebuilt automatically when Linux, SUSFS or BakaSU moves.
 
-**[Download Release 1](https://github.com/sohamxda7/kernel_infinix_mt6878/releases)** ·
+**[Download](https://github.com/sohamxda7/kernel_infinix_mt6878/releases)** ·
 **[Changelog](CHANGELOG.md)** ·
 **[Kernel source](https://github.com/sohamxda7/kernel_infinix_mt6878/branches)**
 
@@ -41,12 +41,15 @@ Every release has to pass all of this before it goes out:
 | Emulator boot | root driver starts, BBR active, suspend and resume clean |
 | Your zip | built on GitHub from this source, with a signed build record |
 
+Release 1 boots and runs on a real phone.
+
 Phones: Note 50s 5G+ (X6870) and Note 50x 5G (X6857B) on stock firmware `160SP03`.
 
 ## What stays stock
 
 Google's `gki_defconfig` plus a [short list of lines](ci/pins.json) (`config_delta`). Only the kernel in `boot` is
-replaced: vendor modules, device tree and ramdisk are not touched. No overclock, no placebo.
+replaced: vendor modules, device tree and ramdisk are not touched. No overclock, no placebo. `uname -r` shows the real
+Linux version and ends in `-Predator`.
 
 ## Hiding and spoofing
 
@@ -55,12 +58,12 @@ it.** Hardware attestation is not touched: apps that check it still see an unloc
 
 ## Flash
 
-You need an **unlocked bootloader** and stock firmware `160SP03`. The zip checks the model and the firmware.
+You need an **unlocked bootloader** and stock firmware `160SP03`. The zip checks the model and the firmware, saves your
+current `boot` to `/sdcard/Predator` (keep a copy on a computer), and reads back what it wrote.
 
-1. Back up your `boot` partition.
-2. Rooted with Magisk or a patched `init_boot`? Put the stock `init_boot` back first.
-3. Flash the zip in a kernel flasher app or custom recovery.
-4. Reboot and install the [BakaSU manager](https://github.com/Baka-SU/BakaSU/releases).
+1. Rooted with Magisk or a patched `init_boot`? Put the stock `init_boot` back first.
+2. Flash the zip in a kernel flasher app or custom recovery.
+3. Reboot and install the [BakaSU manager](https://github.com/Baka-SU/BakaSU/releases).
 
 A system update replaces the kernel. Flash again when a release lists your new firmware.
 

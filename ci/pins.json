@@ -1,8 +1,8 @@
 {
  "source": {
   "branch": "android14-6.1.196",
-  "sha": "2dc66ca00effda37e37bab7764c1b5fad4790d0b",
-  "commits": 29
+  "sha": "b47eb2119c7fb535fe84834373c44e5f969b274d",
+  "commits": 72
  },
  "base": {
   "url": "https://android.googlesource.com/kernel/common",
@@ -119,6 +119,29 @@
    "files": [
     "arch/arm64/configs/gki_defconfig"
    ]
+  },
+  "FROMLIST: PM: runtime: Allocate pm_wq with WQ_HIGHPRI": {
+   "files": [
+    "kernel/power/main.c"
+   ],
+   "author": "Chung-Kai (Michael) Mei <chungkai@google.com>"
+  },
+  "alarmtimer: Minimize wakeup time": {
+   "files": [
+    "kernel/time/alarmtimer.c"
+   ],
+   "author": "xNombre <linux@andrzejperczak.com>"
+  },
+  "arm64: gki_defconfig: Let the KFENCE timer wait for the next wakeup": {
+   "files": [
+    "arch/arm64/configs/gki_defconfig"
+   ]
+  },
+  "arm64: gki_defconfig: Build with Google's AutoFDO profile": {
+   "files": [
+    "arch/arm64/configs/gki_defconfig",
+    "scripts/Makefile.autofdo"
+   ]
   }
  },
  "config_delta": {
@@ -143,7 +166,9 @@
   "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER": "y",
   "CONFIG_RCU_NOCB_CPU_DEFAULT_ALL": "y",
   "CONFIG_RCU_LAZY_DEFAULT_OFF": "n",
-  "CONFIG_KFENCE_STATIC_KEYS": "n"
+  "CONFIG_KFENCE_STATIC_KEYS": "n",
+  "CONFIG_KFENCE_DEFERRABLE": "y",
+  "CONFIG_AUTOFDO_CLANG": "y"
  },
  "config_required": {
   "CONFIG_MODVERSIONS": "y",

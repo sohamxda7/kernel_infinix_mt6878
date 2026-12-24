@@ -1,0 +1,279 @@
+name: release
+
+# New Linux, SUSFS or BakaSU upstream? Rebase, build, check and release, with nobody
+# touching a keyboard. Anything unexpected stops the run and opens an issue instead.
+#
+#   watch    read-only: did an upstream move, is the newest changelog entry released
+#   build    read-only, no secrets: rebase our commits, build Google's kernel and ours,
+#            boot ours in an emulator, run every gate
+#   release  pushes the new source branch and pins, attests the zip, publishes it
+#   alert    opens an issue when a run fails; that upstream state is not tried again
+#            until the issue is closed
+#
+# The schedule works only while the repository variable AUTO_RELEASE is "true".
+# Only GitHub-owned actions are used, each pinned to a full commit SHA.
+
+on:
+  schedule:
+    - cron: "37 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the result (off = build and check only)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash  # with pipefail: a failure in front of a pipe stops the step
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: >-
+      github.ref == 'refs/heads/main' && !github.event.repository.fork
+      && (github.event_name != 'schedule' || vars.AUTO_RELEASE == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+      publish: ${{ steps.decide.outputs.publish }}
+      changed: ${{ steps.watch.outputs.changed }}
+      base: ${{ steps.watch.outputs.base }}
+      susfs: ${{ steps.watch.outputs.susfs }}
+      bakasu: ${{ steps.watch.outputs.bakasu }}
+      bakasu_tag: ${{ steps.watch.outputs.bakasu_tag }}
+      key: ${{ steps.watch.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B ci/scripts/watch.py
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
+          CHANGED: ${{ steps.watch.outputs.changed }}
+          KEY: ${{ steps.watch.outputs.key }}
+        run: |
+          tag=$(sed -nE '/^## (6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?)$/{s//\1/p;q}' CHANGELOG.md)
+          # only alerts opened by this workflow count, not issues with a look-alike title
+          stopped=$(gh issue list --repo "$REPO" --app github-actions --state open --limit 200 --json title --jq '.[].title')
+          new=false
+          if [ -n "$CHANGED" ] || ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then new=true; fi
+          go=$new publish=$new
+          if [ "$EVENT" = workflow_dispatch ]; then
+            go=true
+            [ "$PUBLISH" = true ] || publish=false
+          elif [[ $stopped == *"$KEY"* ]]; then
+            go=false
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Moved upstream: ${CHANGED:-nothing}. Newest changelog entry: $tag. Build: $go. Publish: $publish." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: watch
+    if: needs.watch.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    env:
+      CHANGED: ${{ needs.watch.outputs.changed }}
+      BASE: ${{ needs.watch.outputs.base }}
+      SUSFS: ${{ needs.watch.outputs.susfs }}
+      BAKASU: ${{ needs.watch.outputs.bakasu }}
+      BAKASU_TAG: ${{ needs.watch.outputs.bakasu_tag }}
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk, add swap
+        run: bash ci/scripts/runner.sh
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends repo lz4 openssl patch cpio qemu-system-arm
+
+      - name: Self-tests (every gate must be able to fail)
+        run: python3 -I -B ci/scripts/selftest.py
+
+      - name: Fetch the pinned sources
+        run: bash ci/scripts/fetch.sh "$WORK" "$SOURCE_URL"
+
+      - name: Move our commits to the new upstreams
+        if: env.CHANGED != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          common=$WORK/src/common
+          git -C "$common" fetch -q --no-tags --depth=1 https://android.googlesource.com/kernel/common "$BASE"
+          git -C "$WORK/susfs4ksu" fetch -q --no-tags --depth=1 https://gitlab.com/simonpunk/susfs4ksu "$SUSFS"
+          git ls-remote --tags "$SOURCE_URL" | sed 's|.*refs/tags/||' > "$WORK/tags"
+          python3 -I -B ci/scripts/update.py --kernel "$common" --bakasu "$WORK/BakaSU" --susfs "$WORK/susfs4ksu" \
+            --base "$BASE" --susfs-sha "$SUSFS" --bakasu-sha "$BAKASU" --bakasu-tag "$BAKASU_TAG" \
+            --date "$(date -u +%Y%m%d)" --tags "$WORK/tags" | tee -a "$GITHUB_STEP_SUMMARY"
+          test -z "$(git status --porcelain | grep -vE '^ M (CHANGELOG\.md|ci/pins\.json|ci/manifest\.xml)$')"
+
+      - name: Build Google's kernel, then ours (with a memory log)
+        run: |
+          ( while true; do date -u +%H:%M:%S; free -m; sleep 30; done ) > "$WORK/mem.log" 2>&1 &
+          logger=$!
+          rc=0
+          bash ci/scripts/build.sh "$WORK" || rc=$?
+          kill "$logger"
+          awk '$1=="Mem:"{if($3>m)m=$3} $1=="Swap:"{if($3>s)s=$3} END{print "Peak MiB: memory " m ", swap " s}' \
+            "$WORK/mem.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Boot it in an emulator
+        env:
+          QEMU_CPU: cortex-a76
+        run: BUSYBOX="$WORK/ak3/tools/busybox" bash ci/scripts/qemu.sh "$WORK/dist/Image" "$WORK/system_dlkm" "$WORK/qemu.log"
+
+      - name: Package and release text
+        run: |
+          tag=$(sed -nE '/^## (6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?)$/{s//\1/p;q}' CHANGELOG.md)
+          python3 -I -B ci/scripts/package.py --dist "$WORK/dist" --ak3 "$WORK/ak3" --pkg "$WORK/pkg" --release-tag "$tag"
+          python3 -I -B ci/scripts/notes.py --pkg "$WORK/pkg" --release-tag "$tag" --repo-url "$SOURCE_URL"
+          cat "$WORK/pkg/NOTES.md" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p out && echo "$tag" > out/tag
+
+      - name: Gates
+        run: >
+          python3 -I -B ci/scripts/gates.py --mode ci --src "$WORK/src" --dist "$WORK/dist"
+          --pkg "$WORK/pkg" --ak3 "$WORK/ak3" --upstream "$WORK/upstream" --bakasu "$WORK/BakaSU"
+          --susfs "$WORK/susfs4ksu" --mainline "$WORK/mainline" --qemu-log "$WORK/qemu.log"
+          --report "$WORK/gates.json"
+
+      - name: Collect the release
+        run: |
+          cp -- "$WORK"/pkg/release/*.zip "$WORK/pkg/NOTES.md" ci/pins.json ci/manifest.xml CHANGELOG.md out/
+          if [ -n "$CHANGED" ]; then
+            branch=$(python3 -I -c 'import json;print(json.load(open("ci/pins.json"))["source"]["branch"])')
+            git -C "$WORK/src/common" bundle create "$PWD/out/source.bundle" "$BASE..$branch"
+          fi
+          sha256sum "$WORK/dist/Image" out/*.zip | sed 's|  .*/|  |' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Keep the gate report, config and logs, even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report
+          path: |
+            ${{ env.WORK }}/gates.json
+            ${{ env.WORK }}/qemu.log
+            ${{ env.WORK }}/mem.log
+            ${{ env.WORK }}/dist/kernel.config
+            ${{ env.WORK }}/dist/btf-diff.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+  release:
+    needs: [watch, build]
+    if: needs.watch.outputs.publish == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      CHANGED: ${{ needs.watch.outputs.changed }}
+      BASE: ${{ needs.watch.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+
+      - name: Push the new source branch and pins
+        if: env.CHANGED != ''
+        run: |
+          gh auth setup-git
+          url=https://github.com/$REPO
+          old=$(python3 -I -c 'import json;print(json.load(open("ci/pins.json"))["source"]["branch"])')
+          branch=$(python3 -I -c 'import json;print(json.load(open("out/pins.json"))["source"]["branch"])')
+          sha=$(python3 -I -c 'import json;print(json.load(open("out/pins.json"))["source"]["sha"])')
+          [[ $branch =~ ^android14-6\.1\.[0-9]+(-[0-9]{8}(-[0-9]+)?)?$ && $sha =~ ^[0-9a-f]{40}$ && $BASE =~ ^[0-9a-f]{40}$ ]]
+          git clone -q --bare --single-branch --branch "$old" "$url" kernel.git
+          git -C kernel.git fetch -q --no-tags https://android.googlesource.com/kernel/common "$BASE"
+          git -C kernel.git fetch -q "$PWD/out/source.bundle" "refs/heads/$branch:refs/heads/$branch"
+          [ "$(git -C kernel.git rev-parse "refs/heads/$branch")" = "$sha" ]
+          # main may have moved during the build: go on only if nothing we checked with has changed
+          git fetch -q --no-tags --depth=2147483647 "$url" main
+          git diff --quiet HEAD FETCH_HEAD -- ci CHANGELOG.md .github
+          git reset -q --hard FETCH_HEAD
+          # commit as whoever committed the kernel branch
+          name=$(git -C kernel.git log -1 --format=%cn "refs/heads/$old")
+          email=$(git -C kernel.git log -1 --format=%ce "refs/heads/$old")
+          cp out/pins.json out/manifest.xml ci/
+          cp out/CHANGELOG.md .
+          git -c user.name="$name" -c user.email="$email" commit -q -m "release: $(cat out/tag)" -- CHANGELOG.md ci/pins.json ci/manifest.xml
+          # both or none: a half-finished push would block the next run
+          git -C kernel.git fetch -q "$PWD" HEAD:refs/heads/new-main
+          git -C kernel.git push -q --atomic "$url" "refs/heads/$branch:refs/heads/$branch" refs/heads/new-main:refs/heads/main
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*.zip
+
+      - name: Publish
+        run: |
+          tag=$(cat out/tag)
+          [[ $tag =~ ^6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?$ ]]
+          sha=$(python3 -I -c 'import json;print(json.load(open("out/pins.json"))["source"]["sha"])')
+          title=$(python3 -I -c 'import json;p=json.load(open("out/pins.json"));print("Linux 6.1.%s · BakaSU %s · SUSFS %s" % (p["base"]["sublevel"],p["bakasu"]["tag"],p["susfs"]["version"]))')
+          gh release create "$tag" --repo "$REPO" --target "$sha" --prerelease --title "$title" --notes-file out/NOTES.md out/*.zip
+
+  alert:
+    needs: [watch, build, release]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      KEY: ${{ needs.watch.outputs.key }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue
+        run: |
+          title="Release run stopped: ${KEY:-watch}"
+          body="Run: $RUN_URL
+          Nothing was released. This upstream state is not tried again until this issue is closed."
+          n=$(gh issue list --repo "$REPO" --app github-actions --state open --limit 200 --json number,title | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+          if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"
+          else gh issue create --repo "$REPO" --title "$title" --body "$body"; fi

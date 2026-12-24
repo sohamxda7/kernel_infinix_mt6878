@@ -1,11 +1,13 @@
 name: release
 
-# New Linux, SUSFS or BakaSU upstream? Rebase, build, check and release, with nobody
-# touching a keyboard. Anything unexpected stops the run and opens an issue instead.
+# New Linux upstream? Rebase, build, check and release, with nobody touching a keyboard.
+# New BakaSU or SUSFS? The same, but the finished build waits until a person approves it:
+# root code can do anything on a phone. Anything unexpected stops the run and opens an issue.
 #
 #   watch    read-only: did an upstream move, is the newest changelog entry released
 #   build    read-only, no secrets: rebase our commits, build Google's kernel and ours,
 #            boot ours in an emulator, run every gate
+#   approve  new BakaSU or SUSFS code only: waits for a reviewer of "new-root-code"
 #   release  pushes the new source branch and pins, attests the zip, publishes it
 #   alert    opens an issue when a run fails; that upstream state is not tried again
 #            until the issue is closed
@@ -15,7 +17,8 @@ name: release
 
 on:
   schedule:
-    - cron: "37 */6 * * *"
+    - cron: "37 */6 * * *"  # Linux
+    - cron: "7 3 * * *"  # BakaSU and SUSFS
   workflow_dispatch:
     inputs:
       publish:
@@ -29,8 +32,9 @@ defaults:
   run:
     shell: bash  # with pipefail: a failure in front of a pipe stops the step
 
+# the scheduled Linux run has its own line, so that a build waiting for approval never holds it up
 concurrency:
-  group: release
+  group: release-${{ github.event.schedule == '37 */6 * * *' && 'linux' || 'root' }}
   cancel-in-progress: false
 
 jobs:
@@ -48,6 +52,7 @@ jobs:
       go: ${{ steps.decide.outputs.go }}
       publish: ${{ steps.decide.outputs.publish }}
       changed: ${{ steps.watch.outputs.changed }}
+      root: ${{ steps.watch.outputs.root }}
       base: ${{ steps.watch.outputs.base }}
       susfs: ${{ steps.watch.outputs.susfs }}
       bakasu: ${{ steps.watch.outputs.bakasu }}
@@ -60,7 +65,10 @@ jobs:
       - id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I -B ci/scripts/watch.py
+          ONLY: ${{ github.event_name != 'schedule' && 'all' || github.event.schedule == '7 3 * * *' && 'root' || 'linux' }}
+        run: |
+          python3 -I -B ci/scripts/watch.py --only "$ONLY"
+          echo "only=$ONLY" >> "$GITHUB_OUTPUT"
       - id: decide
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,13 +77,15 @@ jobs:
           PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
           CHANGED: ${{ steps.watch.outputs.changed }}
           KEY: ${{ steps.watch.outputs.key }}
+          ONLY: ${{ steps.watch.outputs.only }}
         run: |
           tag=$(sed -nE '/^## (6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?)$/{s//\1/p;q}' CHANGELOG.md)
           # only alerts opened by this workflow count, not issues with a look-alike title
           stopped=$(gh issue list --repo "$REPO" --app github-actions --state open --limit 200 --json title --jq '.[].title')
           new=false
           released=$(gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName')
-          if [ -n "$CHANGED" ] || ! grep -qxF -- "$tag" <<< "$released"; then new=true; fi
+          if [ -n "$CHANGED" ]; then new=true
+          elif [ "$ONLY" != root ] && ! grep -qxF -- "$tag" <<< "$released"; then new=true; fi
           go=$new publish=$new
           if [ "$EVENT" = workflow_dispatch ]; then
             go=true
@@ -206,10 +216,31 @@ jobs:
           overwrite: true
           if-no-files-found: ignore
 
+  approve:
+    name: Approve new root code
+    needs: [watch, build]
+    if: needs.watch.outputs.publish == 'true' && needs.watch.outputs.root == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: new-root-code  # the run waits here for its reviewer
+    permissions:
+      actions: read  # read the approval
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APPROVALS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/approvals
+    steps:
+      - name: Make sure a person approved this run
+        # an environment that lost its reviewers would let everything through
+        run: |
+          approved=$(gh api "$APPROVALS" --jq '.[] | select(.state == "approved") | .environments[].name')
+          grep -qx new-root-code <<< "$approved"
+
   release:
     name: Release
-    needs: [watch, build]
-    if: needs.watch.outputs.publish == 'true' && needs.build.result == 'success'
+    needs: [watch, build, approve]
+    if: >-
+      !cancelled() && needs.watch.outputs.publish == 'true' && needs.build.result == 'success'
+      && (needs.approve.result == 'success' || needs.watch.outputs.root == 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -234,6 +265,7 @@ jobs:
           path: out
 
       - name: Push the new source branch and pins
+        id: push
         if: env.CHANGED != ''
         run: |
           gh auth setup-git
@@ -256,9 +288,12 @@ jobs:
           git -C kernel.git fetch -q "$PWD/out/source.bundle" "refs/heads/$branch:refs/heads/$branch"
           [ "$(git -C kernel.git rev-parse "refs/heads/$branch")" = "$sha" ]
           git -C kernel.git merge-base --is-ancestor "$BASE" "$sha"
-          # main may have moved during the build: go on only if nothing we checked with has changed
+          # main may have moved during the build or the wait for approval: go on only if nothing we checked with has changed
           git fetch -q --no-tags --depth=2147483647 "$url" main
-          git diff --quiet HEAD FETCH_HEAD -- ci CHANGELOG.md .github
+          if ! git diff --quiet HEAD FETCH_HEAD -- ci CHANGELOG.md .github; then
+            echo "main moved since this build, the next scheduled run builds it again. Nothing was released." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "stale=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           git reset -q --hard FETCH_HEAD
           # commit as whoever committed the kernel branch
           name=$(git -C kernel.git log -1 --format=%cn "refs/heads/$old")
@@ -271,10 +306,12 @@ jobs:
           git -C kernel.git push -q --atomic "$url" "refs/heads/$branch:refs/heads/$branch" refs/heads/new-main:refs/heads/main
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.push.outputs.stale != 'true'
         with:
           subject-path: out/*.zip
 
       - name: Publish
+        if: steps.push.outputs.stale != 'true'
         run: |
           tag=$(cat out/tag)
           [[ $tag =~ ^6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?$ ]]
@@ -282,11 +319,14 @@ jobs:
           # a tag left over from a deleted release would make it point at other source code
           have=$(git ls-remote "https://github.com/$REPO" "refs/tags/$tag" | cut -f1)
           [ -z "$have" ] || [ "$have" = "$sha" ] || { echo "tag $tag exists on another commit" >&2; exit 1; }
+          if gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName' | grep -xF -- "$tag"; then
+            echo "is released already, by a run on the other line"; exit 0
+          fi
           gh release create "$tag" --repo "$REPO" --target "$sha" --prerelease --title "$(cat out/TITLE)" --notes-file out/NOTES.md out/*.zip
 
   alert:
     name: Report a stopped run
-    needs: [watch, build, release]
+    needs: [watch, build, approve, release]
     if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -302,7 +342,8 @@ jobs:
         run: |
           title="Release run stopped: ${KEY:-watch}"
           body="Run: $RUN_URL
-          Nothing was released. This upstream state is not tried again until this issue is closed."
+          Nothing was released. This upstream state is not tried again until this issue is closed.
+          A new Linux that needs newer SUSFS or BakaSU code: run the workflow by hand with publish on, it takes all three."
           n=$(gh issue list --repo "$REPO" --app github-actions --state open --limit 200 --json number,title | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
           if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"
           else gh issue create --repo "$REPO" --title "$title" --body "$body"; fi

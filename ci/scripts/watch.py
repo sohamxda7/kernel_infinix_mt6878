@@ -4,7 +4,8 @@
 A new release is due when Google's android14-6.1-lts has a new Linux version, when SUSFS
 changes its kernel code, or when BakaSU has a new stable release. Anything else upstream
 (a small push on the same Linux version, SUSFS userspace) waits for the next of these.
-usage: watch.py [--github-output FILE]
+usage: watch.py [--only linux|root|all] [--github-output FILE]
+--only linux leaves BakaSU and SUSFS at their pins, --only root leaves Linux at its pin.
 """
 import argparse
 import base64
@@ -110,20 +111,40 @@ def decide(level, head, susfs_changed, susfs_head, bakasu_tag):
     return moved, base, susfs
 
 
+def review(moved, susfs, tag):
+    """What a person has to read before new root code goes out, as links."""
+    b, s = PINS["bakasu"], PINS["susfs"]
+    links = {"bakasu": f"BakaSU {b['tag']} → {tag}: https://github.com/{b['repo']}/compare/{b['sha']}...{tag}",
+             "susfs": f"SUSFS: {s['url']}/-/compare/{s['sha']}...{susfs}"}
+    return [f"- To review: {text}" for name, text in links.items() if name in moved]
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--only", choices=("linux", "root", "all"), default="all")
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args()
-    b, s = PINS["base"], PINS["susfs"]
-    head = ls_remote(b["url"], f"refs/heads/{b['branch']}")
-    level = b["sublevel"] if head == b["sha"] else sublevel(b["url"], head)
-    susfs_head = ls_remote(s["url"], f"refs/heads/{s['branch']}")
-    changed = susfs_head != s["sha"] and susfs_kernel_changed(s["url"], s["sha"], susfs_head)
-    tag = latest_release(PINS["bakasu"]["repo"])
-    bakasu = bakasu_commit(tag, ls_remote(PINS["bakasu"]["url"], f"refs/tags/{tag}"), PINS["bakasu"])
+    b, s, k = PINS["base"], PINS["susfs"], PINS["bakasu"]
+    head, level = b["sha"], b["sublevel"]
+    susfs_head, changed = s["sha"], False
+    tag, bakasu = k["tag"], k["sha"]
+    if a.only != "root":
+        head = ls_remote(b["url"], f"refs/heads/{b['branch']}")
+        level = b["sublevel"] if head == b["sha"] else sublevel(b["url"], head)
+    if a.only != "linux":
+        susfs_head = ls_remote(s["url"], f"refs/heads/{s['branch']}")
+        changed = susfs_head != s["sha"] and susfs_kernel_changed(s["url"], s["sha"], susfs_head)
+        tag = latest_release(k["repo"])
+        bakasu = bakasu_commit(tag, ls_remote(k["url"], f"refs/tags/{tag}"), k)
     moved, base, susfs = decide(level, head, changed, susfs_head, tag)
-    out = dict(changed=" ".join(moved), base=base, susfs=susfs, bakasu=bakasu, bakasu_tag=tag,
-               key=f"{base[:12]} {susfs[:12]} {tag}")
+    links = review(moved, susfs, tag)
+    # names what a failed or rejected run stopped on; rejected root code stays rejected on a newer Linux
+    key = f"root {susfs[:12]} {tag}" if links else f"{base[:12]} {susfs[:12]} {tag}"
+    out = dict(changed=" ".join(moved), root="true" if links else "false", base=base, susfs=susfs, bakasu=bakasu,
+               bakasu_tag=tag, key=key)
+    if links and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write("\n".join(links) + "\n\n")
     if a.github_output:
         with open(a.github_output, "a") as f:
             f.writelines(f"{k}={v}\n" for k, v in out.items())

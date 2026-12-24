@@ -1169,7 +1169,7 @@ def t_watch(tmp):
                              (header, patch, True, "the kernel patch")):
         check(f"watcher: SUSFS change in {name} counts: {want}", watch.susfs_kernel_changed(w.susfs, a, b) is want)
     real = {n: getattr(watch, n) for n in ("ls_remote", "latest_release", "susfs_kernel_changed", "sublevel", "http")}
-    real_run, real_argv = watch.subprocess.run, sys.argv
+    real_run, real_argv, real_summary = watch.subprocess.run, sys.argv, os.environ.get("GITHUB_STEP_SUMMARY")
     releases = [{"tag_name": "v3", "draft": True}, {"tag_name": "v2", "prerelease": True}, {"tag_name": "nightly"}, {"tag_name": "v1"}]
     out = os.path.join(tmp, "watch.out")
     try:
@@ -1193,11 +1193,34 @@ def t_watch(tmp):
         got = dict(line.split("=", 1) for line in open(out).read().splitlines())
         check("watcher: tells the next jobs what to build", got["changed"] == "linux susfs bakasu" and got["bakasu_tag"] == "v9.9.9"
               and got["susfs"] == "4" * 40 and got["base"] == "5" * 40 and got["bakasu"] == "3" * 40)
-        check("watcher: the key names all three upstreams", got["key"] == f"{'5' * 12} {'4' * 12} v9.9.9")
+        check("watcher: the key of new root code does not depend on Linux", got["key"] == f"root {'4' * 12} v9.9.9")
+        check("watcher: new root code is marked for approval", got["root"] == "true")
+        b, s, k = (gates.PINS[x] for x in ("base", "susfs", "bakasu"))
+        summary = os.path.join(tmp, "watch.md")
+        for only, want in (("linux", dict(changed="linux", root="false", base="5" * 40, susfs=s["sha"], bakasu=k["sha"],
+                                          bakasu_tag=k["tag"])),
+                           ("root", dict(changed="susfs bakasu", root="true", base=b["sha"], susfs="4" * 40, bakasu="3" * 40,
+                                         bakasu_tag="v9.9.9"))):
+            put(out, "")
+            put(summary, "")
+            os.environ["GITHUB_STEP_SUMMARY"] = summary
+            sys.argv = ["watch.py", "--only", only, "--github-output", out]
+            quiet(watch.main)
+            got = dict(line.split("=", 1) for line in open(out).read().splitlines())
+            key = got.pop("key")
+            check(f"watcher: --only {only}: the key names what is built", key == (
+                f"root {'4' * 12} v9.9.9" if only == "root" else f"{'5' * 12} {s['sha'][:12]} {k['tag']}"))
+            check(f"watcher: --only {only} leaves the other upstreams at their pins", got == want)
+            text = open(summary).read()
+            check(f"watcher: --only {only}: links to what needs a review: {want['root']}",
+                  [f"{k['sha']}...v9.9.9" in text, f"{s['sha']}...{'4' * 40}" in text] == [want["root"] == "true"] * 2)
     finally:
         watch.subprocess.run, sys.argv = real_run, real_argv
         for n, fn in real.items():
             setattr(watch, n, fn)
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        if real_summary is not None:
+            os.environ["GITHUB_STEP_SUMMARY"] = real_summary
     try:
         watch.parse_sublevel("VERSION = 6\nPATCHLEVEL = 6\nSUBLEVEL = 7\n")
         check("watcher: another Linux series is an error", False)

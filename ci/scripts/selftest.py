@@ -518,7 +518,7 @@ def t_package(tmp):
                 (without('  *) abort "Running kernel'), "running kernel abort removed"),
                 (without('[ "$hdr" = "4" ]'), "header version abort removed"),
                 (without('[ -s "$SPLITIMG/ramdisk.cpio" ]'), "ramdisk abort removed"),
-                (template.replace("supported.versions=", "device.name7=other\nsupported.versions="), "another device"),
+                (template.replace("supported.versions=", "device.name9=other\nsupported.versions="), "another device"),
                 (template.replace("(flash_boot) ||", "cp x $BLOCK; (flash_boot) ||"), "cp onto the block"),
                 (template.replace("sync;", "sync; exit 0;", 1), "ends before the flash"),
                 (template.replace('checked="@FIRMWARE@";', 'fw=301600037; checked="@FIRMWARE@";'), "fw overwritten")):

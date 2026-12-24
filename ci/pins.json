@@ -29,7 +29,7 @@
   "url": "https://github.com/osm0sis/AnyKernel3",
   "commit": "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
  },
- "anykernel_template_sha256": "414945d0715541b5f9b283702465df779c7d487d79e2bae3742fbc4fba9610ee",
+ "anykernel_template_sha256": "15d18f9353ca97454584643fe4a2203c830bce986fd3170a3a9f9b7d8c874678",
  "manifest_url": "https://android.googlesource.com/kernel/manifest",
  "manifest_branch": "common-android14-6.1-lts",
  "android_branch": "android14-6.1",
@@ -49,13 +49,15 @@
    ]
   },
   "x6857b": {
-   "name": "Infinix Note 50x 5G",
-   "model": "X6857B",
+   "name": "Infinix Note 50X 5G+",
+   "model": "X6857, X6857B",
    "short": "note50x",
    "device_names": [
     "Infinix-X6857B",
     "X6857B",
-    "x6857b_h782"
+    "x6857b_h782",
+    "Infinix-X6857",
+    "X6857"
    ]
   }
  },

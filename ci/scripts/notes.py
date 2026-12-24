@@ -40,7 +40,7 @@ def release_notes(tag, digest, repo):
     base, baka, susfs, fw = PINS["base"], PINS["bakasu"], PINS["susfs"], PINS["stock_firmware"]
     branch = PINS["source"]["branch"]
     return f"""\
-**{PINS['kernel_name']} Kernel: Google's GKI, tuned and rooted. One zip for the Infinix Note 50s 5G+ and Note 50x 5G.**
+**{PINS['kernel_name']} Kernel: Google's GKI, tuned and rooted. One zip for the Infinix Note 50s 5G+ and Note 50X 5G+.**
 
 ### What's new
 
@@ -61,7 +61,8 @@ def release_notes(tag, digest, repo):
 
 ### Flash
 
-Unlocked bootloader and stock firmware **{fw['name']}** needed; the zip checks the model and the firmware.
+For the Note 50s 5G+ (X6870) and the Note 50X 5G+ (X6857 global, X6857B India). Unlocked bootloader and stock firmware
+**{fw['name']}** needed; the zip checks the model and the firmware.
 
 1. Flash the zip in a kernel flasher app or custom recovery. Your current `boot` is saved to
    `/sdcard/{PINS['kernel_name']}` first; keep a copy on a computer.

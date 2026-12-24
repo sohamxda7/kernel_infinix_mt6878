@@ -19,7 +19,7 @@ RELEASE_TAG = r"6\.1\.\d+-\d{8}(?:-\d+)?"
 
 def zip_name(release_tag):
     return (f"{PINS['kernel_name']}-{release_tag}-BakaSU-{PINS['bakasu']['tag']}-"
-            f"SUSFS-{PINS['susfs']['version']}-Note50s-Note50x-AnyKernel3.zip")
+            f"SUSFS-{PINS['susfs']['version']}-Note50s-Note50X-AnyKernel3.zip")
 
 
 def render_script(release_tag):

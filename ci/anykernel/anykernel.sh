@@ -1,6 +1,6 @@
 # shellcheck shell=sh disable=SC1091,SC2034,SC2154,SC2289
 # (sourced by AnyKernel3's update-binary; its variables come from ak3-core.sh)
-### AnyKernel3 script for the Infinix Note 50s 5G+ (X6870) and Note 50x 5G (X6857B)
+### AnyKernel3 script for the Infinix Note 50s 5G+ (X6870) and Note 50X 5G+ (X6857, X6857B)
 ## Kernel only: replaces the kernel in boot of the running slot, after saving the old boot image
 ## to /sdcard/Predator. Nothing else is touched.
 
@@ -19,6 +19,8 @@ device.name3=x6870_h781
 device.name4=Infinix-X6857B
 device.name5=X6857B
 device.name6=x6857b_h782
+device.name7=Infinix-X6857
+device.name8=X6857
 supported.versions=
 supported.patchlevels=
 supported.vendorpatchlevels=

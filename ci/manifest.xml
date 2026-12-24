@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exact revisions of the workspace the build6 images were built in (repo manifest -r, 2026-12-23),
+     with common and build/kernel put back to their upstream commits (ours are applied by assemble.sh).
+     build.sh syncs this, not the head of the manifest branch. -->
+<manifest>
+  <remote name="aosp" fetch=".." review="https://android-review.googlesource.com/"/>
+  <default remote="aosp" revision="main-kernel-build-2023" sync-j="4"/>
+  <project name="kernel/build" path="build/kernel" revision="c775d0ed395949beb73d48ade80ae4df6606b7d4" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023">
+    <linkfile src="kleaf/bazel.sh" dest="tools/bazel"/>
+    <linkfile src="kleaf/bazel.WORKSPACE" dest="WORKSPACE"/>
+    <linkfile src="build_test.sh" dest="build/build_test.sh"/>
+    <linkfile src="config.sh" dest="build/config.sh"/>
+    <linkfile src="multi-switcher.sh" dest="build/multi-switcher.sh"/>
+    <linkfile src="abi" dest="build/abi"/>
+    <linkfile src="static_analysis" dest="build/static_analysis"/>
+  </project>
+  <project name="kernel/common" path="common" revision="f7576cf5aecbe7dfcd4432ac2b512b5bcba3de9e" upstream="android14-6.1-lts" dest-branch="android14-6.1-lts"/>
+  <project name="kernel/common-modules/virtual-device" path="common-modules/virtual-device" revision="77ec7eb96620b453dd331016ef9f7a247f82d6e9" upstream="android14-6.1" dest-branch="android14-6.1"/>
+  <project name="kernel/configs" revision="07e726fb7d0dc50ba6d8dcbbbe8def8d5ee9c573" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023"/>
+  <project name="kernel/prebuilts/build-tools" path="prebuilts/kernel-build-tools" revision="e905be252a53d20c52bd9e59df3ff8fdd46b9eab" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/build/bazel_common_rules" path="build/bazel_common_rules" revision="62c496cd1d821948d2f4a7fcf702e54416e5a754" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023"/>
+  <project name="platform/external/bazel-skylib" path="external/bazel-skylib" revision="f998e5dc13c03f0eae9e373263d3afff0932c738" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023"/>
+  <project name="platform/external/python/absl-py" path="external/python/absl-py" revision="2f199605a9875340569e039657f8b4c72d51b84d" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023"/>
+  <project name="platform/external/stardoc" path="external/stardoc" revision="e83f522ee95419e55d2c5654aa6e0143beeef595" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023"/>
+  <project name="platform/prebuilts/bazel/linux-x86_64" path="prebuilts/bazel/linux-x86_64" revision="7bfbec9e829bbae6816d5f39aba345df76e627c1" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/prebuilts/build-tools" path="prebuilts/build-tools" revision="4649614b4030ad825f2e94401d04526651f44e88" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/prebuilts/clang-tools" path="prebuilts/clang-tools" revision="f08a96e4015aed7c0341b880ccd85500b1b44a26" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/prebuilts/clang/host/linux-x86" path="prebuilts/clang/host/linux-x86" revision="382db94fa9597402b69e252c36bf9902cc283b82" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" path="prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" revision="f6d40532273c8bd628b960ecc0970c7294c8d891" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/prebuilts/jdk/jdk11" path="prebuilts/jdk/jdk11" revision="649eec4416e2ed6298af49a56876772767a0e5ae" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+  <project name="platform/system/tools/mkbootimg" path="tools/mkbootimg" revision="615a1fced5f8e2755642d30357674d3bfa21b85e" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023"/>
+  <project name="toolchain/prebuilts/ndk/r23" path="prebuilts/ndk-r23" revision="19ac7e4eded12adb99d4f613490dde6dd0e72664" upstream="main-kernel-build-2023" dest-branch="main-kernel-build-2023" clone-depth="1"/>
+</manifest>

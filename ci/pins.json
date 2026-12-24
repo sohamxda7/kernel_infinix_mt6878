@@ -1,0 +1,222 @@
+{
+ "source": {
+  "branch": "android14-6.1.196",
+  "sha": "2dc66ca00effda37e37bab7764c1b5fad4790d0b",
+  "commits": 29
+ },
+ "base": {
+  "url": "https://android.googlesource.com/kernel/common",
+  "branch": "android14-6.1-lts",
+  "sha": "f7576cf5aecbe7dfcd4432ac2b512b5bcba3de9e",
+  "sublevel": 196
+ },
+ "bakasu": {
+  "url": "https://github.com/Baka-SU/BakaSU",
+  "repo": "Baka-SU/BakaSU",
+  "tag": "v1.0.0",
+  "sha": "5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac",
+  "version_code": 35341
+ },
+ "susfs": {
+  "url": "https://gitlab.com/simonpunk/susfs4ksu",
+  "branch": "gki-android14-6.1",
+  "sha": "a660a45bb3c41394d62a91b505e003f0ee6c59f5",
+  "version": "v2.4.0",
+  "fuzzy_hunks": 3
+ },
+ "anykernel3": {
+  "url": "https://github.com/osm0sis/AnyKernel3",
+  "commit": "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
+ },
+ "anykernel_template_sha256": "19a6c1baf4e992bca997558e24caa2f5ddaf15cf9248edfd459d0395dc82bce6",
+ "manifest_url": "https://android.googlesource.com/kernel/manifest",
+ "manifest_branch": "common-android14-6.1-lts",
+ "android_branch": "android14-6.1",
+ "kmi_generation": "11",
+ "clang_version": "r487747c",
+ "clang_build_id": "10087095",
+ "lto": "thin",
+ "phones": {
+  "x6870": {
+   "name": "Infinix Note 50s 5G+",
+   "model": "X6870",
+   "short": "note50s",
+   "device_names": [
+    "Infinix-X6870",
+    "X6870",
+    "x6870_h781"
+   ]
+  },
+  "x6857b": {
+   "name": "Infinix Note 50x 5G",
+   "model": "X6857B",
+   "short": "note50x",
+   "device_names": [
+    "Infinix-X6857B",
+    "X6857B",
+    "x6857b_h782"
+   ]
+  }
+ },
+ "stock_firmware": {
+  "name": "160SP03",
+  "vendor_dlkm_incremental": [
+   "301600037"
+  ],
+  "note": "vendor_dlkm build of the stock firmware the module data in ci/checks comes from (both phones); the zip refuses any other"
+ },
+ "stock_cert_der_sha256": "aa654a1b4bdf1cfcff1f80197adcd63a7b5d41afbc743c148e03ab8ff56cc72d",
+ "protected_export_allow": [
+  "vendor_dlkm/bluetooth.ko"
+ ],
+ "own_commits": {
+  "android: Trust the stock module-signing certificate": {
+   "files": [
+    "BUILD.bazel",
+    "android/gki_stock_module_cert.pem"
+   ]
+  },
+  "X.509: Skip the padding between built-in certificates": {
+   "files": [
+    "crypto/asymmetric_keys/x509_loader.c"
+   ]
+  },
+  "drivers: Build BakaSU into the kernel": {
+   "files": [
+    "drivers/Kconfig",
+    "drivers/Makefile",
+    "drivers/kernelsu"
+   ]
+  },
+  "KernelSU: Pin the BakaSU version in Kbuild": {
+   "files": [
+    "KernelSU/kernel/Kbuild"
+   ]
+  },
+  "susfs: Add the missing log macros for builds without logging": {
+   "files": [
+    "fs/susfs.c"
+   ]
+  },
+  "susfs: Check d_path() for an error pointer": {
+   "files": [
+    "fs/notify/fdinfo.c",
+    "fs/proc/fd.c"
+   ],
+   "author": "M. \"Harumajati\" Alfarozi <reinazhard@gmail.com>"
+  },
+  "arm64: gki_defconfig: Enable BakaSU with every SUSFS feature": {
+   "files": [
+    "arch/arm64/configs/gki_defconfig"
+   ]
+  },
+  "arm64: gki_defconfig: Make BBR the default TCP congestion control": {
+   "files": [
+    "arch/arm64/configs/gki_defconfig"
+   ]
+  },
+  "arm64: gki_defconfig: Enable extended attributes on tmpfs": {
+   "files": [
+    "arch/arm64/configs/gki_defconfig"
+   ]
+  }
+ },
+ "config_delta": {
+  "CONFIG_TCP_CONG_ADVANCED": "y",
+  "CONFIG_TCP_CONG_BBR": "y",
+  "CONFIG_DEFAULT_BBR": "y",
+  "CONFIG_DEFAULT_TCP_CONG": "\"bbr\"",
+  "CONFIG_TMPFS_XATTR": "y",
+  "CONFIG_SYSTEM_TRUSTED_KEYS": "\"gki_stock_module_cert.pem\"",
+  "CONFIG_KSU": "y",
+  "CONFIG_KSU_FULL_NAME_FORMAT": "\"%TAG_NAME%-%COMMIT_SHA%\"",
+  "CONFIG_KSU_MULTI_MANAGER_SUPPORT": "y",
+  "CONFIG_KSU_SUSFS": "y",
+  "CONFIG_KSU_SUSFS_SUS_PATH": "y",
+  "CONFIG_KSU_SUSFS_SUS_MOUNT": "y",
+  "CONFIG_KSU_SUSFS_SUS_KSTAT": "y",
+  "CONFIG_KSU_SUSFS_SPOOF_UNAME": "y",
+  "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS": "y",
+  "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG": "y",
+  "CONFIG_KSU_SUSFS_OPEN_REDIRECT": "y",
+  "CONFIG_KSU_SUSFS_SUS_MAP": "y",
+  "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER": "y",
+  "CONFIG_RCU_NOCB_CPU_DEFAULT_ALL": "y",
+  "CONFIG_RCU_LAZY_DEFAULT_OFF": "n",
+  "CONFIG_KFENCE_STATIC_KEYS": "n"
+ },
+ "config_required": {
+  "CONFIG_MODVERSIONS": "y",
+  "CONFIG_MODULE_SIG": "y",
+  "CONFIG_MODULE_SIG_PROTECT": "y",
+  "CONFIG_MODULE_SIG_FORCE": "n",
+  "CONFIG_MODULE_SIG_ALL": "y",
+  "CONFIG_MODULE_SIG_HASH": "\"sha1\"",
+  "CONFIG_MODULE_UNLOAD": "y",
+  "CONFIG_TRIM_UNUSED_KSYMS": "y",
+  "CONFIG_ANDROID_VENDOR_HOOKS": "y",
+  "CONFIG_ASHMEM": "y",
+  "CONFIG_ANDROID_BINDER_IPC": "y",
+  "CONFIG_ANDROID_BINDERFS": "y",
+  "CONFIG_SECURITY_SELINUX": "y",
+  "CONFIG_ARM64_4K_PAGES": "y",
+  "CONFIG_HZ": "250",
+  "CONFIG_PREEMPT": "y",
+  "CONFIG_NR_CPUS": "32",
+  "CONFIG_CFI_CLANG": "y",
+  "CONFIG_SHADOW_CALL_STACK": "y",
+  "CONFIG_ARM64_BTI_KERNEL": "n",
+  "CONFIG_KASAN": "y",
+  "CONFIG_DEBUG_INFO_BTF": "y",
+  "CONFIG_LOCALVERSION": "\"\"",
+  "CONFIG_FS_ENCRYPTION": "y",
+  "CONFIG_FS_ENCRYPTION_INLINE_CRYPT": "y",
+  "CONFIG_BLK_INLINE_ENCRYPTION": "y",
+  "CONFIG_DM_DEFAULT_KEY": "y",
+  "CONFIG_F2FS_FS": "y",
+  "CONFIG_EROFS_FS": "y",
+  "CONFIG_FUSE_FS": "y",
+  "CONFIG_INCREMENTAL_FS": "y",
+  "CONFIG_USB_CONFIGFS_F_FS": "y",
+  "CONFIG_VIRTUALIZATION": "y",
+  "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE": "y",
+  "CONFIG_CC_OPTIMIZE_FOR_SIZE": "n",
+  "CONFIG_SECURITYFS": "y",
+  "CONFIG_XZ_DEC": "y",
+  "CONFIG_LTO_CLANG_THIN": "y",
+  "CONFIG_LTO_CLANG_FULL": "n",
+  "CONFIG_LTO_NONE": "n",
+  "CONFIG_CFI_PERMISSIVE": "n",
+  "CONFIG_TCP_CONG_CUBIC": "y",
+  "CONFIG_TCP_CONG_BBR": "y",
+  "CONFIG_DEFAULT_TCP_CONG": "\"bbr\"",
+  "CONFIG_TCP_CONG_BIC": "n",
+  "CONFIG_KSU_SUSFS_ENABLE_LOG": "n"
+ },
+ "layout_allow": {
+  "struct compat_getdents_callback": "48 3ed5640bef797871",
+  "struct compat_readdir_callback": "40 d1d7dc1863a39bf9",
+  "struct getdents_callback": "40,48 0e8b3cbddb05f207",
+  "struct getdents_callback64": "48 3ed5640bef797871"
+ },
+ "export_allow": [],
+ "image_markers": {
+  "symbols": [
+   "ksu_handle_setuid",
+   "ksu_register_manager",
+   "susfs_spoof_uname",
+   "susfs_is_sus_type_rcu",
+   "bbr_register",
+   "shmem_listxattr"
+  ],
+  "absent_symbols": [
+   "memfd_ashmem_shim_ioctl",
+   "mt6878_spoof_lockstate",
+   "bictcp_register",
+   "tcp_westwood_register",
+   "htcp_register"
+  ]
+ },
+ "blkcg_policy_register_calls": 4,
+ "size_tolerance_percent": 10
+}

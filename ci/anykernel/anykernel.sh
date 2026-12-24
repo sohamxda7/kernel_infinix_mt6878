@@ -36,10 +36,10 @@ NO_MAGISK_CHECK=1;
 . tools/ak3-core.sh;
 
 # Extra checks before anything is written.
-# 1. The running kernel must be a 6.1 GKI with KMI generation 11.
+# 1. The running kernel must be a 6.1 GKI with KMI generation 11, or an earlier release of this one.
 running=$(uname -r);
 case "$running" in
-  6.1.*-android14-11-*) ui_print "Running kernel: $running";;
+  6.1.*-android14-11-*|6.1.*-Predator-g*) ui_print "Running kernel: $running";;
   *) abort "Running kernel $running is not android14-6.1 KMI 11. Aborting...";;
 esac;
 

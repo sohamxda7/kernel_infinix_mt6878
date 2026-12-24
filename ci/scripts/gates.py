@@ -196,8 +196,8 @@ def g_version(src, dist):
     image = read_bytes(os.path.join(dist, "Image"))
     banners = {b.decode() for b in re.findall(rb"Linux version \d[^\0\n]*", image)}
     head = gtext(os.path.join(src, "common"), "rev-parse", "HEAD").strip()
-    pat = (rf"Linux version (6\.1\.{PINS['base']['sublevel']}-android14-{PINS['kmi_generation']}-g([0-9a-f]{{12}})"
-           rf"(?:-ab\d+)?-{PINS['kernel_name']}) \(build-user@build-host\) \(Android \({PINS['clang_build_id']}, [^)]*based on "
+    pat = (rf"Linux version (6\.1\.{PINS['base']['sublevel']}-{PINS['kernel_name']}-g([0-9a-f]{{12}})"
+           rf"(?:-ab\d+)?) \(build-user@build-host\) \(Android \({PINS['clang_build_id']}, [^)]*based on "
            rf"{PINS['clang_version']}\) .*\) #\d+ SMP PREEMPT .*")
     m = re.fullmatch(pat, next(iter(banners))) if len(banners) == 1 else None
     if not m:

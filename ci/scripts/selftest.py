@@ -132,7 +132,7 @@ def t_source(tmp):
     git(common, "checkout", "-q", "--", "build.config.constants")
 
     head = git(common, "rev-parse", "HEAD").strip()[:12]
-    release = f"6.1.196-android14-11-g{head}-Predator"
+    release = f"6.1.196-Predator-g{head}"
     banner = (f"Linux version {release} (build-user@build-host) (Android (10087095, +pgo, based on r487747c) "
               "clang version 17.0.2, LLD 17.0.2) #1 SMP PREEMPT Wed Dec 23 00:00:00 UTC 2026")
     dist = os.path.join(tmp, "g3dist")
@@ -144,7 +144,7 @@ def t_source(tmp):
             (banner, magic, True, "real release of the built commit"),
             (banner.replace(release, release + "-dirty"), magic, False, "dirty tree"),
             (banner.replace(head, "0" * 12), magic, False, "built from another commit"),
-            (banner.replace("-Predator", ""), magic.replace("-Predator", ""), False, "the kernel has no name"),
+            (banner.replace("-Predator", "-android14-11"), magic.replace("-Predator", "-android14-11"), False, "the kernel has no name"),
             (banner.replace(f"6.1.{level}", "6.1.157"), magic, False, "a version that is not the real one"),
             (banner.replace("build-user@build-host", "someone@machine"), magic, False, "build user and host shown"),
             (banner, magic.replace("preempt ", ""), False, "module vermagic differs")):
@@ -1320,6 +1320,8 @@ def t_tooling(tmp):
               watch.bakasu_commit(b["tag"], "3" * 40, b) == b["sha"] and "::warning::" in err.getvalue())
     check("watcher: a new BakaSU tag brings its commit", watch.bakasu_commit("v9", "3" * 40, b) == "3" * 40)
     check("watcher: reads the Linux version", watch.parse_sublevel("VERSION = 6\nPATCHLEVEL = 1\nSUBLEVEL = 7\n") == 7)
+    script = package.render_script(f"6.1.{pins['base']['sublevel']}-20270101")
+    check("the zip can be flashed from an earlier release of this kernel", f"|6.1.*-{pins['kernel_name']}-g*)" in script)
     check("the kernel name is set in the config", pins["config_delta"]["CONFIG_LOCALVERSION"] == f'"-{pins["kernel_name"]}"')
     changelog = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
     newest = re.search(r"^## (\S+)$", changelog, re.M)

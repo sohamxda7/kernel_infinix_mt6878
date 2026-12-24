@@ -2,8 +2,8 @@
  "kernel_name": "Predator",
  "source": {
   "branch": "android14-6.1.196",
-  "sha": "ad2479c37b3031da6bf1828f0fc2d3db5b1d398e",
-  "commits": 73
+  "sha": "82e01a162914db155e1e26a614950aa23d3055c4",
+  "commits": 74
  },
  "base": {
   "url": "https://android.googlesource.com/kernel/common",
@@ -29,7 +29,7 @@
   "url": "https://github.com/osm0sis/AnyKernel3",
   "commit": "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
  },
- "anykernel_template_sha256": "1be5c23b2da709b6c2da02a107fbd3da9c5d7d7c9a87e0ccd2e8bee001af9595",
+ "anykernel_template_sha256": "414945d0715541b5f9b283702465df779c7d487d79e2bae3742fbc4fba9610ee",
  "manifest_url": "https://android.googlesource.com/kernel/manifest",
  "manifest_branch": "common-android14-6.1-lts",
  "android_branch": "android14-6.1",
@@ -163,6 +163,11 @@
   "arm64: gki_defconfig: Name the kernel Predator": {
    "files": [
     "arch/arm64/configs/gki_defconfig"
+   ]
+  },
+  "scripts/setlocalversion: Show the kernel name in place of the Android release": {
+   "files": [
+    "scripts/setlocalversion"
    ]
   }
  },

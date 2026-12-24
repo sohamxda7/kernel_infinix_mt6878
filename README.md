@@ -41,15 +41,15 @@ Every release has to pass all of this before it goes out:
 | Emulator boot | root driver starts, BBR active, suspend and resume clean |
 | Your zip | built on GitHub from this source, with a signed build record |
 
-Release 1 boots and runs on a real phone.
+The kernel boots and runs on a real phone.
 
 Phones: Note 50s 5G+ (X6870) and Note 50x 5G (X6857B) on stock firmware `160SP03`.
 
 ## What stays stock
 
 Google's `gki_defconfig` plus a [short list of lines](ci/pins.json) (`config_delta`). Only the kernel in `boot` is
-replaced: vendor modules, device tree and ramdisk are not touched. No overclock, no placebo. `uname -r` shows the real
-Linux version and ends in `-Predator`.
+replaced: vendor modules, device tree and ramdisk are not touched. No overclock, no placebo. `uname -r` shows
+`6.1.x-Predator-g…`: the real Linux version, the name and the commit it was built from.
 
 ## Hiding and spoofing
 

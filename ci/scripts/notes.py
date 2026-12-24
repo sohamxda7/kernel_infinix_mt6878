@@ -32,7 +32,7 @@ def title(tag):
     """Releases are numbered by their place in CHANGELOG.md, oldest = 1."""
     with open(os.path.join(package.ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
         tags = re.findall(r"^## (\S+)$", f.read(), re.M)
-    return (f"Release {len(tags) - tags.index(tag)} · Linux 6.1.{PINS['base']['sublevel']} · "
+    return (f"{PINS['kernel_name']} Kernel · Release {len(tags) - tags.index(tag)} · Linux 6.1.{PINS['base']['sublevel']} · "
             f"BakaSU {PINS['bakasu']['tag']} · SUSFS {PINS['susfs']['version']}")
 
 
@@ -40,7 +40,7 @@ def release_notes(tag, digest, repo):
     base, baka, susfs, fw = PINS["base"], PINS["bakasu"], PINS["susfs"], PINS["stock_firmware"]
     branch = PINS["source"]["branch"]
     return f"""\
-**Built on Google's GKI kernel, tuned and rooted. One zip for the Infinix Note 50s 5G+ and Note 50x 5G.**
+**{PINS['kernel_name']} Kernel: Google's GKI, tuned and rooted. One zip for the Infinix Note 50s 5G+ and Note 50x 5G.**
 
 ### What's new
 
@@ -63,9 +63,9 @@ def release_notes(tag, digest, repo):
 
 Unlocked bootloader and stock firmware **{fw['name']}** needed; the zip checks the model and the firmware.
 
-1. Back up your `boot` partition.
-2. Flash the zip in a kernel flasher app or custom recovery.
-3. Reboot and install the [BakaSU {baka['tag']} manager](https://github.com/{baka['repo']}/releases/tag/{baka['tag']}).
+1. Flash the zip in a kernel flasher app or custom recovery. Your current `boot` is saved to
+   `/sdcard/{PINS['kernel_name']}` first; keep a copy on a computer.
+2. Reboot and install the [BakaSU {baka['tag']} manager](https://github.com/{baka['repo']}/releases/tag/{baka['tag']}).
 
 > Passed every automatic check: the stock modules of both phones, an emulator boot and a clean kernel log.
 

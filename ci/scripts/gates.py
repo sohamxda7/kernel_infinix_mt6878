@@ -197,7 +197,7 @@ def g_version(src, dist):
     banners = {b.decode() for b in re.findall(rb"Linux version \d[^\0\n]*", image)}
     head = gtext(os.path.join(src, "common"), "rev-parse", "HEAD").strip()
     pat = (rf"Linux version (6\.1\.{PINS['base']['sublevel']}-android14-{PINS['kmi_generation']}-g([0-9a-f]{{12}})"
-           rf"(?:-ab\d+)?) \(build-user@build-host\) \(Android \({PINS['clang_build_id']}, [^)]*based on "
+           rf"(?:-ab\d+)?-{PINS['kernel_name']}) \(build-user@build-host\) \(Android \({PINS['clang_build_id']}, [^)]*based on "
            rf"{PINS['clang_version']}\) .*\) #\d+ SMP PREEMPT .*")
     m = re.fullmatch(pat, next(iter(banners))) if len(banners) == 1 else None
     if not m:
@@ -441,7 +441,7 @@ def g_ak3(dist, pkg, ak3):
     required = {"anykernel.sh", "Image.lz4", "META-INF/com/google/android/update-binary",
                 "META-INF/com/google/android/updater-script", "tools/ak3-core.sh", "tools/magiskboot", "tools/busybox"}
     missing = sorted(required - names)
-    release = re.fullmatch(r"MT6878-GKI-(" + package.RELEASE_TAG + r")-AnyKernel3-.*\.zip", os.path.basename(zips[0]))
+    release = re.fullmatch(PINS["kernel_name"] + "-(" + package.RELEASE_TAG + r")-BakaSU-.*-AnyKernel3\.zip", os.path.basename(zips[0]))
     rendered = bool(release) and script == package.render_script(release.group(1)) and not re.search(r"@[A-Z_]+@", script)
     problems = script_problems(script)
     # script_problems() is a pattern check and cannot see every edit, so the template itself is pinned too.

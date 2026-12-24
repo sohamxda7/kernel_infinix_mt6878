@@ -18,13 +18,12 @@ RELEASE_TAG = r"6\.1\.\d+-\d{8}(?:-\d+)?"
 
 
 def zip_name(release_tag):
-    return (f"MT6878-GKI-{release_tag}-AnyKernel3-BakaSU-{PINS['bakasu']['tag']}-"
-            f"SUSFS-{PINS['susfs']['version']}-Note50s-Note50x.zip")
+    return (f"{PINS['kernel_name']}-{release_tag}-BakaSU-{PINS['bakasu']['tag']}-"
+            f"SUSFS-{PINS['susfs']['version']}-Note50s-Note50x-AnyKernel3.zip")
 
 
 def render_script(release_tag):
     """anykernel.sh of one release: the template with its placeholders filled in."""
-    linux = release_tag.split("-")[0]
     names = " / ".join(f"{p['name']} ({p['model']})" for p in PINS["phones"].values())
     fw = PINS["stock_firmware"]
     if not (re.fullmatch(r"[0-9A-Za-z]+", fw["name"]) and fw["vendor_dlkm_incremental"]
@@ -32,7 +31,7 @@ def render_script(release_tag):
         raise SystemExit("bad stock_firmware pin")
     with open(os.path.join(ROOT, "ci", "anykernel", "anykernel.sh")) as f:
         script = f.read()
-    title = f"MT6878 GKI, Linux {linux} ({release_tag}) for {names}"
+    title = f"{PINS['kernel_name']} Kernel {release_tag} for {names}"
     script = script.replace("@KERNEL_STRING@", title)
     return script.replace("@FIRMWARE_NAME@", fw["name"]).replace("@FIRMWARE@", " ".join(fw["vendor_dlkm_incremental"]))
 

@@ -1,8 +1,9 @@
 {
+ "kernel_name": "Predator",
  "source": {
   "branch": "android14-6.1.196",
-  "sha": "b47eb2119c7fb535fe84834373c44e5f969b274d",
-  "commits": 72
+  "sha": "ad2479c37b3031da6bf1828f0fc2d3db5b1d398e",
+  "commits": 73
  },
  "base": {
   "url": "https://android.googlesource.com/kernel/common",
@@ -158,9 +159,15 @@
     "arch/arm64/configs/gki_defconfig",
     "scripts/Makefile.autofdo"
    ]
+  },
+  "arm64: gki_defconfig: Name the kernel Predator": {
+   "files": [
+    "arch/arm64/configs/gki_defconfig"
+   ]
   }
  },
  "config_delta": {
+  "CONFIG_LOCALVERSION": "\"-Predator\"",
   "CONFIG_TCP_CONG_ADVANCED": "y",
   "CONFIG_TCP_CONG_BBR": "y",
   "CONFIG_DEFAULT_BBR": "y",
@@ -209,7 +216,6 @@
   "CONFIG_ARM64_BTI_KERNEL": "n",
   "CONFIG_KASAN": "y",
   "CONFIG_DEBUG_INFO_BTF": "y",
-  "CONFIG_LOCALVERSION": "\"\"",
   "CONFIG_FS_ENCRYPTION": "y",
   "CONFIG_FS_ENCRYPTION_INLINE_CRYPT": "y",
   "CONFIG_BLK_INLINE_ENCRYPTION": "y",

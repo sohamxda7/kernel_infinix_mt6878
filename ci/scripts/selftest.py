@@ -132,7 +132,7 @@ def t_source(tmp):
     git(common, "checkout", "-q", "--", "build.config.constants")
 
     head = git(common, "rev-parse", "HEAD").strip()[:12]
-    release = f"6.1.196-android14-11-g{head}"
+    release = f"6.1.196-android14-11-g{head}-Predator"
     banner = (f"Linux version {release} (build-user@build-host) (Android (10087095, +pgo, based on r487747c) "
               "clang version 17.0.2, LLD 17.0.2) #1 SMP PREEMPT Wed Dec 23 00:00:00 UTC 2026")
     dist = os.path.join(tmp, "g3dist")
@@ -144,6 +144,7 @@ def t_source(tmp):
             (banner, magic, True, "real release of the built commit"),
             (banner.replace(release, release + "-dirty"), magic, False, "dirty tree"),
             (banner.replace(head, "0" * 12), magic, False, "built from another commit"),
+            (banner.replace("-Predator", ""), magic.replace("-Predator", ""), False, "the kernel has no name"),
             (banner.replace(f"6.1.{level}", "6.1.157"), magic, False, "a version that is not the real one"),
             (banner.replace("build-user@build-host", "someone@machine"), magic, False, "build user and host shown"),
             (banner, magic.replace("preempt ", ""), False, "module vermagic differs")):
@@ -538,7 +539,8 @@ def t_package(tmp):
         notes.write(pkg, tag, "https://example.invalid/r")
         md = open(os.path.join(pkg, "NOTES.md"), encoding="utf-8").read()
         check("notes hold this release's changelog entry only", "- newest thing" in md and "old thing" not in md)
-        check("releases are numbered", open(os.path.join(pkg, "TITLE"), encoding="utf-8").read().startswith("Release 2 · Linux 6.1."))
+        title = open(os.path.join(pkg, "TITLE"), encoding="utf-8").read()
+        check("releases have a name and a number", title.startswith("Predator Kernel · Release 2 · Linux 6.1."))
         check("notes make no claim we cannot prove",
               not re.search(r"undetect|debloat|smoother|better battery|full LTO|fastest|like Pixel|tested on (a|both|the) phone", md, re.I))
         digest = gates.sha256(open(os.path.join(pkg, "release", package.zip_name(tag)), "rb").read())
@@ -1318,6 +1320,7 @@ def t_tooling(tmp):
               watch.bakasu_commit(b["tag"], "3" * 40, b) == b["sha"] and "::warning::" in err.getvalue())
     check("watcher: a new BakaSU tag brings its commit", watch.bakasu_commit("v9", "3" * 40, b) == "3" * 40)
     check("watcher: reads the Linux version", watch.parse_sublevel("VERSION = 6\nPATCHLEVEL = 1\nSUBLEVEL = 7\n") == 7)
+    check("the kernel name is set in the config", pins["config_delta"]["CONFIG_LOCALVERSION"] == f'"-{pins["kernel_name"]}"')
     changelog = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
     newest = re.search(r"^## (\S+)$", changelog, re.M)
     check("the newest changelog entry is for the pinned Linux",

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Exact revisions of the workspace the build6 images were built in (repo manifest -r, 2026-12-23),
-     with common and build/kernel put back to their upstream commits (ours are applied by assemble.sh).
-     build.sh syncs this, not the head of the manifest branch. -->
+<!-- Every project of Google's build workspace at one exact commit. fetch.sh syncs this, not the head
+     of the manifest branch. Our kernel commits and ci/kleaf.patch come on top. -->
 <manifest>
   <remote name="aosp" fetch=".." review="https://android-review.googlesource.com/"/>
   <default remote="aosp" revision="main-kernel-build-2023" sync-j="4"/>

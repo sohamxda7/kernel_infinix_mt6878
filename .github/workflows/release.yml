@@ -312,6 +312,9 @@ jobs:
 
       - name: Publish
         if: steps.push.outputs.stale != 'true'
+        env:
+          # a scheduled release is a pre-release until somebody has booted it on a phone
+          PRERELEASE: ${{ github.event_name == 'schedule' }}
         run: |
           tag=$(cat out/tag)
           [[ $tag =~ ^6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?$ ]]
@@ -322,7 +325,7 @@ jobs:
           if gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName' | grep -xF -- "$tag"; then
             echo "is released already, by a run on the other line"; exit 0
           fi
-          gh release create "$tag" --repo "$REPO" --target "$sha" --prerelease --title "$(cat out/TITLE)" --notes-file out/NOTES.md out/*.zip
+          gh release create "$tag" --repo "$REPO" --target "$sha" --prerelease="$PRERELEASE" --title "$(cat out/TITLE)" --notes-file out/NOTES.md out/*.zip
 
   alert:
     name: Report a stopped run

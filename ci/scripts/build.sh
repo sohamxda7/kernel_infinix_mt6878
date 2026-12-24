@@ -7,6 +7,8 @@ set -euo pipefail
 
 work=$(cd "${1:?WORKDIR required}" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=ci/scripts/retry.sh
+. "$here/retry.sh"
 pin() { python3 -I -c 'import functools,json,sys; print(functools.reduce(lambda d,k: d[k], sys.argv[2].split("."), json.load(open(sys.argv[1]))))' "$here/../pins.json" "$1"; }
 src=$work/src dist=$work/dist up=$work/upstream
 base=$(pin base.sha) ours=$(pin source.sha) lto=$(pin lto)
@@ -28,8 +30,8 @@ picked() {
 mapfile -t linus < <(picked 0)
 mapfile -t google < <(picked 1)
 get=(git -C "$work/mainline" fetch -q --no-tags --depth=1 --filter=tree:0)
-[ ${#linus[@]} -eq 0 ] || "${get[@]}" https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux "${linus[@]}"
-[ ${#google[@]} -eq 0 ] || "${get[@]}" "$(pin base.url)" "${google[@]}"
+[ ${#linus[@]} -eq 0 ] || retry "${get[@]}" https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux "${linus[@]}"
+[ ${#google[@]} -eq 0 ] || retry "${get[@]}" "$(pin base.url)" "${google[@]}"
 echo "${#linus[@]} commits from Linux, ${#google[@]} from Android"
 echo "::endgroup::"
 

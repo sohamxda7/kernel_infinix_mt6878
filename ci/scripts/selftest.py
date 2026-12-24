@@ -20,6 +20,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import accept  # noqa: E402
 import btf  # noqa: E402
 import gates  # noqa: E402
 import notes  # noqa: E402
@@ -120,6 +121,10 @@ def t_source(tmp):
         gate("G1", False, "base is not in the history", src)
     with swapped(PINS=dict(pins, base=dict(pins["base"], sublevel=197))):
         gate("G1", False, "another sublevel", src)
+    put(os.path.join(common, "build.config.common"), "KMI_GENERATION=12\n")
+    with swapped(PINS=dict(pins, source=dict(sha=commit(common, "another KMI")))):
+        gate("G1", False, "another KMI generation", src)
+    git(common, "reset", "-q", "--hard", ours)
 
     gate("G2", True, "pinned clang", src)
     put(os.path.join(common, "build.config.constants"), "BRANCH=android14-6.1\nCLANG_VERSION=r999\n")
@@ -145,6 +150,9 @@ def t_source(tmp):
         put(os.path.join(dist, "Image"), b"\0" + text.encode() + b"\n\0")
         put(os.path.join(dist, "a.ko"), b"\x7fELF\0vermagic=" + vm.encode() + b"\0")
         gate("G3", want, name, src, dist)
+    put(os.path.join(dist, "Image"), b"\0" + banner.encode() + b"\n\0")
+    os.remove(os.path.join(dist, "a.ko"))
+    gate("G3", False, "no module was built", src, dist)
 
 
 # --- G4 to G6 ---------------------------------------------------------------
@@ -174,6 +182,24 @@ def t_modules(tmp):
     gate("G4", False, "one export removed", dist)
 
 
+def t_references(tmp):
+    """G4 on what the stock modules need, not on what the kernel exports."""
+    dist, checks = os.path.join(tmp, "g4b"), os.path.join(tmp, "g4bchecks")
+    exports = "0x00000001\tkfree\tvmlinux\tEXPORT_SYMBOL\t\n"
+    stock = os.path.join(checks, "common/stock_vmlinux.symvers")
+    put(os.path.join(dist, "vmlinux.symvers"), exports)
+    put(stock, exports)
+    with swapped(CHECKS=checks):
+        for requires, want, name in ((["a.ko", "kfree", "0x1"], True, "a module that resolves"),
+                                     (["a.ko", "kfree", "0x2"], False, "a module that wants another CRC"),
+                                     (["a.ko", "nowhere", "0x1"], False, "a module symbol nobody provides")):
+            fake_checks(checks, [], [requires], [["x", "a.ko", "h", "0", "f", "GPL"]])
+            gate("G4", want, name, dist)
+        fake_checks(checks, [], [], [])
+        put(stock, "")
+        gate("G4", False, "empty stock reference", dist)
+
+
 def fake_checks(root, provides, requires, modules):
     for phone in gates.PINS["phones"]:
         for name, rows in (("provides", provides), ("requires", requires), ("modules", modules)):
@@ -194,6 +220,13 @@ def t_protected(tmp):
         fake_checks(checks, provides, requires, modules)
         with swapped(CHECKS=checks):
             gate("G5", want, name, src, dist)
+    fake_checks(checks, signed, [], modules)
+    for path in (os.path.join(src, "common/android/abi_gki_protected_exports_aarch64"), os.path.join(dist, "abi_symbollist")):
+        text = open(path).read()
+        put(path, "")
+        with swapped(CHECKS=checks):
+            gate("G5", False, f"{os.path.basename(path)} is empty", src, dist)
+        put(path, text)
 
 
 def t_hooks(tmp):
@@ -208,6 +241,9 @@ def t_hooks(tmp):
         gate("G6", False, "one prototype changed", src)
         put(header, good.replace("t9,", "other,"))
         gate("G6", False, "one hook gone", src)
+        put(header, good)
+        put(os.path.join(checks, "common/tracepoints_stock.tsv"), "t1\ttp\tint a\n")
+        gate("G6", False, "a reference list that is too short", src)
 
 
 # --- G7 and N3 --------------------------------------------------------------
@@ -253,9 +289,10 @@ def t_cert(tmp):
     with swapped(PINS=pins):
         gate("G7", False, "stock cert absent", src, dist)
     put(os.path.join(dist, "Image"), fake_image(1357, stock))
-    put(os.path.join(dist, "kernel.config"), cfg_text(dict(good_cfg, CONFIG_MODULE_SIG_PROTECT="n")))
-    with swapped(PINS=pins):
-        gate("G7", False, "MODULE_SIG_PROTECT off", src, dist)
+    for key, value in (("CONFIG_MODULE_SIG_PROTECT", "n"), ("CONFIG_MODULE_SIG", "n"), ("CONFIG_SYSTEM_TRUSTED_KEYS", '""')):
+        put(os.path.join(dist, "kernel.config"), cfg_text(dict(good_cfg, **{key: value})))
+        with swapped(PINS=pins):
+            gate("G7", False, f"{key} is {value}", src, dist)
 
 
 def t_signatures(tmp):
@@ -328,6 +365,11 @@ def t_config(tmp):
     put(os.path.join(up, "kernel.config"), cfg_text(dict(upstream, CONFIG_KSU="y")))
     run({}, False, "the upstream config is not clean")
     gate("G8", False, "no upstream config", dist, tmp)
+    put(os.path.join(up, "kernel.config"), cfg_text({k: v for k, v in upstream.items() if "FILLER" not in k}))
+    put(os.path.join(dist, "kernel.config"), cfg_text({k: v for k, v in built.items() if "FILLER" not in k}))
+    gate("G8", False, "an upstream config that is cut short", dist, up)
+    put(os.path.join(up, "kernel.config"), cfg_text(dict(upstream, CONFIG_MODVERSIONS="n")))
+    run({"CONFIG_MODVERSIONS": "n"}, False, "a module-critical key is wrong upstream too")
 
     ik = os.path.join(tmp, "g11")
     for embedded, want, name in ((cfg_text(built), True, "embedded config is the built one"),
@@ -335,6 +377,9 @@ def t_config(tmp):
         put(os.path.join(ik, "Image"), b"xIKCFG_ST" + gzip.compress(embedded.encode()) + b"IKCFG_ED")
         put(os.path.join(ik, "kernel.config"), cfg_text(built))
         gate("G11", want, name, ik)
+    put(os.path.join(ik, "Image"), b"xIKCFG_ST" + gzip.compress(b"") + b"IKCFG_ED")
+    put(os.path.join(ik, "kernel.config"), "")
+    gate("G11", False, "both configs empty", ik)
 
 
 def t_lz4(tmp):
@@ -348,6 +393,9 @@ def t_lz4(tmp):
                              (b"\x04\x22\x4d\x18kernel", False, "not the legacy format")):
         put(os.path.join(d, "Image.lz4"), data)
         gate("G9", want, name, None, d, tool)
+    put(os.path.join(d, "Image.lz4"), gates.LZ4_LEGACY_MAGIC + b"kernel")
+    with swapped(BOOT_KERNEL_MAX=9):
+        gate("G9", False, "one byte too large for the boot partition", None, d, tool)
     with contextlib.suppress(ValueError):
         found = gates.find_lz4(os.path.join(tmp, "nosrc"))
         check("lz4 is taken from PATH when SRC has none", found == shutil.which("lz4"))
@@ -375,28 +423,67 @@ def t_package(tmp):
     for f in ("META-INF/com/google/android/update-binary", "META-INF/com/google/android/updater-script",
               "tools/ak3-core.sh", "tools/magiskboot", "tools/busybox", "LICENSE"):
         put(os.path.join(ak3, f), f)
+    os.chmod(os.path.join(ak3, "tools/busybox"), 0o755)
+    for f in ("README.md", ".gitattributes", "ramdisk/x", "modules/x"):
+        put(os.path.join(ak3, f), f)
     tag = f"6.1.{gates.PINS['base']['sublevel']}-20261223"
     quiet(package.package, dist, ak3, pkg, tag)
     zpath = os.path.join(pkg, "release", package.zip_name(tag))
     gate("G10", True, "the packaged zip", dist, pkg, ak3)
     original = open(zpath, "rb").read()
+    with zipfile.ZipFile(zpath) as z:
+        mode = {i.filename: i.external_attr >> 16 & 0o777 for i in z.infolist()}
+    check("AnyKernel3's own files that are not needed stay out of the zip",
+          not [n for n in mode if n.startswith(("README", ".git", "ramdisk", "modules"))])
+    check("programs in the zip can run, data cannot",
+          (mode["anykernel.sh"], mode["tools/busybox"], mode["LICENSE"]) == (0o755, 0o755, 0o644))
+    with swapped(ZIP_MAX=len(original)):
+        gate("G10", False, "a zip that is too large", dist, pkg, ak3)
+    with swapped(BOOT_KERNEL_MAX=5):
+        gate("G10", False, "a kernel too large for the boot partition", dist, pkg, ak3)
+    phones = json.loads(json.dumps(gates.PINS["phones"]))
+    next(iter(phones.values()))["device_names"].append("another_name")
+    with swapped(PINS=dict(gates.PINS, phones=phones)):
+        gate("G10", False, "a device name the script does not check", dist, pkg, ak3)
+    for bad_tag in ("6.1.196", "6.1.196-20261223; id", "v1"):
+        try:
+            quiet(package.package, dist, ak3, pkg, bad_tag)
+            check(f"package.py refuses the tag {bad_tag}", False)
+        except SystemExit:
+            check(f"package.py refuses the tag {bad_tag}", True)
+    real_pins = package.PINS
+    for name, bad_fw in (("a firmware name with a quote", dict(name='1"; id', vendor_dlkm_incremental=["1"])),
+                         ("no firmware", dict(name="1", vendor_dlkm_incremental=[])),
+                         ("a firmware number that is none", dict(name="1", vendor_dlkm_incremental=["1 *"]))):
+        package.PINS = dict(real_pins, stock_firmware=bad_fw)
+        try:
+            package.render_script(tag)
+            check(f"package.py refuses {name}", False)
+        except SystemExit:
+            check(f"package.py refuses {name}", True)
+        finally:
+            package.PINS = real_pins
 
     def tampered(member, data):
         put(zpath, original)
         with zipfile.ZipFile(zpath) as z:
             items = {n: z.read(n) for n in z.namelist()}
         items[member] = data
+        if data is None:
+            del items[member]
         with zipfile.ZipFile(zpath, "w") as z:
             for n, d in items.items():
                 z.writestr(n, d)
 
     for member, data, name in (("extra.ko", b"x", "an extra file"), ("Image.lz4", b"other", "another kernel"),
-                               ("tools/busybox", b"other", "another busybox"),
+                               ("tools/busybox", b"other", "another busybox"), ("tools/magiskboot", None, "a missing tool"),
                                ("anykernel.sh", b"@FIRMWARE@", "an unsubstituted script")):
         tampered(member, data)
         gate("G10", False, name, dist, pkg, ak3)
     script = package.render_script(tag)
     check("anykernel.sh of a release has no script problem", gates.script_problems(script) == [])
+    tampered("anykernel.sh", script.encode() + b"ui_print hello;\n")
+    gate("G10", False, "a script that is not the template, with nothing suspicious in it", dist, pkg, ak3)
     for old, new, name in (
             ("do.devicecheck=1", "do.devicecheck=0", "device check off"),
             ("BLOCK=boot;", "BLOCK=init_boot;", "another partition"),
@@ -446,17 +533,26 @@ def t_package(tmp):
         notes.write(pkg, tag, "https://example.invalid/r")
         md = open(os.path.join(pkg, "NOTES.md"), encoding="utf-8").read()
         check("notes hold this release's changelog entry only", "- newest thing" in md and "old thing" not in md)
-        check("notes say what was not tested", "not a phone boot" in md)
+        check("releases are numbered", open(os.path.join(pkg, "TITLE"), encoding="utf-8").read().startswith("Release 2 · Linux 6.1."))
         check("notes make no claim we cannot prove",
-              not re.search(r"undetect|debloat|smoother|better battery|full LTO|fastest|like Pixel", md, re.I))
+              not re.search(r"undetect|debloat|smoother|better battery|full LTO|fastest|like Pixel|tested on (a|both|the) phone", md, re.I))
         digest = gates.sha256(open(os.path.join(pkg, "release", package.zip_name(tag)), "rb").read())
         check("notes show the sha256 of the zip", digest in md)
-        put(os.path.join(package.ROOT, "CHANGELOG.md"), "# C\n")
-        try:
-            notes.write(pkg, tag, "https://example.invalid/r")
-            check("notes need a changelog entry", False)
-        except SystemExit:
-            check("notes need a changelog entry", True)
+        check("notes link the exact source commit", f"https://example.invalid/r/tree/{gates.PINS['source']['sha']}" in md)
+        short = tag[:-2]
+        for text, use, name in (("# C\n", tag, "without a changelog entry"),
+                                (f"# C\n\n## {tag}\n\n## old\n\n- x\n", tag, "for an empty entry"),
+                                ("# C\n\n## 6.1.1-20200101\n\n- x\n", "6.1.1-20200101", "for another Linux version"),
+                                (f"# C\n\n## {short}\n\n- x\n", short, "for a malformed tag")):
+            put(os.path.join(package.ROOT, "CHANGELOG.md"), text)
+            put(os.path.join(pkg, "release", package.zip_name(use)), open(zpath, "rb").read())
+            try:
+                notes.write(pkg, use, "https://example.invalid/r")
+                check(f"no notes {name}", False)
+            except SystemExit:
+                check(f"no notes {name}", True)
+            if use != tag:
+                os.remove(os.path.join(pkg, "release", package.zip_name(use)))
     finally:
         package.ROOT = root
     gate("G12", True, "clean release text and Image", pkg, dist)
@@ -466,11 +562,13 @@ def t_package(tmp):
                              ("release/kernel.config", f'CONFIG_X="{home}"\n', "home path in kernel.config"),
                              ("release/manifest.xml", home, "home path in .xml"),
                              ("NOTES.md", "someone@example.com", "address in the notes"),
-                             ("NOTES.md", "imei 123456789012345", "a 15-digit number")):
+                             ("NOTES.md", "imei 123456789012345", "a 15-digit number"),
+                             ("release/build-info.txt", "root=PARTUUID=0a1b", "a partition id"),
+                             ("release/build-info.txt", "/" + "Users/someone", "home path of a Mac")):
         shutil.rmtree(bad, ignore_errors=True)
         put(os.path.join(bad, path), text)
         gate("G12", False, name, bad)
-    for name, data in (("a zip member", None), ("a .gz file", None)):
+    for name in ("a zip member", "a .gz file"):
         shutil.rmtree(bad, ignore_errors=True)
         os.makedirs(os.path.join(bad, "release"))
         if name == "a zip member":
@@ -479,6 +577,8 @@ def t_package(tmp):
         else:
             put(os.path.join(bad, "release", "System.map.gz"), gzip.compress(home.encode()))
         gate("G12", False, f"home path in {name}", bad)
+    shutil.rmtree(bad)
+    gate("G12", False, "no release text at all", bad)
     put(os.path.join(dist, "Image"), b"x" + home.encode())
     gate("G12", False, "home path inside the Image", pkg, dist)
     real_host = gates.socket.gethostname
@@ -643,11 +743,38 @@ def t_history(tmp):
         put(os.path.join(c, "a.c"), "\n".join(w.edited("a.c", 30, "tampered hook")) + "\n")
         git(c, *OWNER, "commit", "-qa", "--amend", "--no-edit")
         gate("G13", False, "a SUSFS import that is not the published patch", *args)
+        git(c, "reset", "-q", "--hard", head + "~1")
+        git(c, *OWNER, "commit", "-q", "--amend", "--no-edit", "--author", "owner <owner@localhost>")
+        gate("G13", False, "SUSFS under our name", *args)
+        git(c, "reset", "-q", "--hard", head + "~2")
+        git(c, *OWNER, "cherry-pick", head)
+        gate("G13", False, "no SUSFS import", *args)
+        # the BakaSU import again, with one more file in it
+        git(c, "reset", "-q", "--hard", head + "~3")
+        put(os.path.join(c, "extra.c"), "x\n")
+        git(c, "add", "-f", "extra.c")
+        git(c, *OWNER, "commit", "-q", "--amend", "--no-edit")
+        git(c, *OWNER, "cherry-pick", head + "~2", head + "~1", head)
+        gate("G13", False, "a BakaSU import that brings a file outside KernelSU/", *args)
         git(c, "reset", "-q", "--hard", head)
+        put(os.path.join(w.kernel, "y.bzl"), "more\n")
+        git(w.kernel, "add", "-f", "y.bzl")
+        kleaf_head = git(w.kernel, "rev-parse", "HEAD").strip()
+        git(w.kernel, "commit", "-q", "--amend", "--no-edit")
+        gate("G13", False, "build/kernel holds more than our patch", *args)
+        git(w.kernel, "reset", "-q", "--hard", kleaf_head)
         put(os.path.join(c, "a.c"), "local\n")
         gate("G13", False, "uncommitted change", *args)
         git(c, "reset", "-q", "--hard", head)
+    with swapped(PINS=dict(w.pins(head), susfs=dict(w.pins(head)["susfs"], fuzzy_hunks=-1)), KLEAF_PATCH=kleaf):
+        gate("G13", False, "more fuzzy SUSFS hunks than reviewed", *args)
     own = w.pins(head)["own_commits"]
+    put(os.path.join(c, "KernelSU/kernel/core.c"), "changed\n")
+    git(c, *OWNER, "commit", "-qam", "KernelSU: Change the driver")
+    with swapped(PINS=dict(w.pins(head), own_commits=dict(own, **{"KernelSU: Change the driver": {"files": ["KernelSU/kernel/core.c"]}})),
+                 KLEAF_PATCH=kleaf):
+        gate("G13", False, "BakaSU code changed by a commit on the list", *args)
+    git(c, "reset", "-q", "--hard", head)
     own["cert: trust it"] = {"files": ["cert.pem"], "author": "Real Author <real@localhost>"}
     with swapped(PINS=dict(w.pins(head), own_commits=own), KLEAF_PATCH=kleaf):
         gate("G13", False, "a commit that should name another author", *args)
@@ -712,6 +839,14 @@ def t_update(tmp):
         check("a SUSFS patch that needs guessing stops the update", "fuzzy" in str(e))
     git(c, "reset", "-q", "--hard")
 
+    pinned = dict(sha=ksu2, tag="v1.1.0", version_code=update.version_code(w.bakasu, ksu2))
+    for sha, want, name in ((ksu2, True, "the pinned BakaSU release is fine"), (w.ksu, False, "an older BakaSU release stops the update")):
+        try:
+            update.newer_bakasu(w.bakasu, sha, "v1.0.1", pinned)
+            check(name, want)
+        except update.Stop as e:
+            check(name, not want and "not newer" in str(e))
+
     git(w.bakasu, "rm", "-rq", "uapi")
     commit(w.bakasu, "four")
     try:
@@ -724,15 +859,6 @@ def t_update(tmp):
           update.release_tag(197, "20270101", {"6.1.197-20270101", "6.1.197-20270101-2"}) == "6.1.197-20270101-3")
     log = update.add_entry("# C\n\nIntro.\n\n## old\n\n- x\n", "## new\n\n- y\n")
     check("the new changelog entry goes on top", log == "# C\n\nIntro.\n\n## new\n\n- y\n\n## old\n\n- x\n")
-
-
-def t_manifest(_tmp):
-    text = open(os.path.join(ROOT, "ci/manifest.xml")).read()
-    projects = re.findall(r"<project [^>]*>", text)
-    check("every project in ci/manifest.xml is pinned to a commit",
-          len(projects) > 10 and all(re.search(r' revision="[0-9a-f]{40}"', p) for p in projects))
-    check("ci/manifest.xml holds common at the pinned base",
-          any('path="common"' in p and f'revision="{gates.PINS["base"]["sha"]}"' in p for p in projects))
 
 
 # --- G15, G16 ---------------------------------------------------------------
@@ -753,6 +879,9 @@ def t_markers(tmp):
     gate("G15", False, "one expected symbol missing", dist)
     smap(want["symbols"] + [want["absent_symbols"][0] + ".llvm.9"])
     gate("G15", False, "an unwanted symbol is back", dist)
+    smap(want["symbols"])
+    put(os.path.join(dist, "Image"), b"")
+    gate("G15", False, "an empty Image", dist)
 
 
 def t_exports(tmp):
@@ -765,10 +894,15 @@ def t_exports(tmp):
             (google + ["0x1\tours\tvmlinux\tEXPORT_SYMBOL\t"], 1000, False, "a new export"),
             (google[1:], 1000, False, "an export gone"),
             ([google[0].replace("0x00000000", "0x00000009")] + google[1:], 1000, False, "a changed CRC"),
-            (google, 1200, False, "Image 20 % larger")):
+            (google, 1200, False, "Image 20 % larger"),
+            (google, 800, False, "Image 20 % smaller")):
         put(os.path.join(dist, "vmlinux.symvers"), "\n".join(lines) + "\n")
         put(os.path.join(dist, "Image"), b"x" * size)
         gate("G16", want, name, dist, up)
+    for path in (up, dist):
+        put(os.path.join(path, "vmlinux.symvers"), "\n".join(google[:1000]) + "\n")
+    put(os.path.join(dist, "Image"), b"x" * 1000)
+    gate("G16", False, "an export list that is cut short", dist, up)
 
 
 # --- N1, N2, N4 to N8 -------------------------------------------------------
@@ -785,6 +919,9 @@ def t_names(tmp):
         fake_checks(checks, [["vendor_dlkm/v.ko", "kfree", "0x1", "0"]], [], [["x", "zs_malloc.ko"] + row[2:]])
         gate("N1", False, "a module exports a kernel symbol", dist)
         gate("N2", False, "a module has a built-in name", dist)
+        fake_checks(checks, [], [], [])
+        gate("N1", False, "empty export lists", dist)
+        gate("N2", False, "empty module lists", dist)
 
 
 def t_lookups(tmp):
@@ -888,10 +1025,16 @@ def t_susfs(tmp):
             ({}, fix, True, "all on, logging off, fix there"),
             ({"CONFIG_KSU_SUSFS_3": "n"}, fix, False, "one SUSFS option off"),
             ({"CONFIG_KSU_SUSFS_ENABLE_LOG": "y"}, fix, False, "logging on"),
+            ({"CONFIG_KSU": "n"}, fix, False, "no root driver"),
+            ({"CONFIG_KSU_MULTI_MANAGER_SUPPORT": "n"}, fix, False, "one manager only"),
             ({}, fix.replace("entry->type_value == type_value", "1"), False, "sus_type matched by bucket only")):
         put(os.path.join(dist, "kernel.config"), cfg_text(dict(cfg, **changes)))
         put(source, code)
         gate("N7", want, name, src, dist)
+    put(source, fix)
+    put(os.path.join(dist, "kernel.config"), cfg_text(cfg))
+    put(os.path.join(src, "common/KernelSU/kernel/Kconfig"), "config KSU_SUSFS_0\n\tbool\n")
+    gate("N7", False, "a Kconfig with almost no SUSFS option", src, dist)
 
 
 def t_qemu(tmp):
@@ -909,6 +1052,9 @@ def t_qemu(tmp):
             ("reno bbr cubic", "reno bbr cubic bic", "bic is available"),
             ("loaded 59 of", "loaded 58 of", "one module did not load"),
             ("loaded 59 of 59", "loaded 0 of 0", "no module tried"),
+            ("loaded 59 of 59", "loaded 50 of 50", "too few modules tried"),
+            ("rc=0 now=cubic", "rc=1 now=bbr", "cubic cannot be chosen"),
+            ("CONFIG_LTO_CLANG_THIN=y", "CONFIG_LTO_NONE=y", "no ThinLTO"),
             ("T_DMESG_BAD 0", "T_DMESG_BAD 2", "CFI or oops lines"),
             ("T_UNSIGNED_COUNT 0", "T_UNSIGNED_COUNT 1", "a module loaded as unsigned"),
             ("T_KSU ok, 9 log lines", "T_KSU silent", "root driver did not start"),
@@ -924,6 +1070,187 @@ def t_qemu(tmp):
 
 
 # --- the rest ---------------------------------------------------------------
+
+def t_update_run(tmp):
+    """update.py as CI starts it, on small repositories."""
+    w = World(os.path.join(tmp, "run"))
+    c, head = w.common, w.build()
+    root = os.path.join(w.d, "root")
+    shutil.copytree(HERE, os.path.join(root, "ci/scripts"), ignore=shutil.ignore_patterns("__pycache__"))
+    pins_path, log_path, xml_path = (os.path.join(root, p) for p in ("ci/pins.json", "CHANGELOG.md", "ci/manifest.xml"))
+    fix = "BACKPORT: mm: fix a thing"
+    pins = w.pins(head)
+    pins["own_commits"][fix] = {"files": ["b.c"]}
+
+    def run(base, date="20270101", **changed):
+        put(pins_path, json.dumps(dict(pins, **changed.pop("pins", {}))))
+        put(log_path, "# C\n\n## 6.1.196-20270101\n\n- first\n")
+        put(xml_path, f'<project revision="{w.base}"/>')
+        args = dict(kernel=c, bakasu=w.bakasu, susfs=w.susfs, base=base, susfs_sha=w.sus, bakasu_sha=w.ksu,
+                    bakasu_tag="v1.0.0", date=date)
+        args.update(changed)
+        r = subprocess.run([sys.executable, "-I", "-B", os.path.join(root, "ci/scripts/update.py"),
+                            *(x for k, v in args.items() for x in ("--" + k.replace("_", "-"), v))], capture_output=True, text=True)
+        return r, json.load(open(pins_path)), open(log_path).read(), open(xml_path).read()
+
+    def linux(level, **files):
+        git(c, "checkout", "-q", "--detach", w.base)
+        return w.write(c, f"Linux 6.1.{level}", Makefile=w.makefile(level), **files)
+
+    base = linux(197, **{"b.c": w.edited("b.c", 5, "fixed")})
+    r, new, log, xml = run(base)
+    tip = git(c, "rev-parse", "--verify", "-q", "android14-6.1.197").strip() if r.returncode == 0 else ""
+    check("update.py: new Linux with our fix in it", r.returncode == 0
+          and new["source"] == dict(branch="android14-6.1.197", sha=tip, commits=4)
+          and new["base"]["sha"] == base and new["base"]["sublevel"] == 197 and fix not in new["own_commits"])
+    check("update.py: changelog and manifest follow", log.startswith("# C\n\n## 6.1.197-20270101\n")
+          and "dropped: " + fix in log and "- first" in log and xml == f'<project revision="{base}"/>')
+    r, new, log, _xml = run(w.base)
+    check("update.py: the same Linux gets a dated branch and an unused tag", r.returncode == 0
+          and new["source"]["branch"] == "android14-6.1.196-20270101-2" and "## 6.1.196-20270101-2\n" in log)
+
+    bad = linux(198, **{"b.c": w.edited("b.c", 5, "changed another way")})
+    for name, args, text in (
+            ("a conflict", dict(base=bad), "conflict in"),
+            ("a branch without commits of ours", dict(base=base, pins=dict(source=dict(pins["source"], sha=w.base))), "no commits of ours"),
+            ("an older BakaSU", dict(base=base, bakasu_sha=git(w.bakasu, "rev-parse", w.ksu + "~1").strip()), "not newer"),
+            ("a short commit id", dict(base=base[:12]), "bad arguments"),
+            ("a date with a slash", dict(base=base, date="2027/1/1"), "bad arguments"),
+            ("a tag with shell characters", dict(base=base, bakasu_tag="v1;id"), "bad arguments")):
+        r, new, log, xml = run(**args)
+        check(f"update.py stops at {name} and changes nothing", r.returncode == 1 and text in r.stderr
+              and new["base"]["sha"] == w.base and log.count("## ") == 1 and w.base in xml)
+        git(c, "reset", "-q", "--hard")
+
+    # the import steps on a tree they do not fit
+    git(c, "checkout", "-q", "--detach", w.base)
+    w.write(c, "rewritten", **{"a.c": ["nothing"] * 60})
+    stops("a SUSFS patch that does not apply", "does not apply", update.apply_susfs, c, w.susfs, w.sus)
+    git(c, "reset", "-q", "--hard", w.base)
+    git(c, "clean", "-qfdx")
+    w.write(c, "Linux has it", **{"fs/susfs.c": ["theirs"]})
+    stops("a SUSFS file that Linux has already", "exists in Linux", update.apply_susfs, c, w.susfs, w.sus)
+    for name, old, new_text, text in (
+            ("a BakaSU Kbuild without a line we pin", "KSU_BRANCH_NAME", "OTHER", "0 matches"),
+            ("a BakaSU Kbuild that asks git in another place", "KSU_SRC := x", "X := $(shell $(GIT_BIN) rev-parse HEAD)", "a new way")):
+        put(os.path.join(c, update.KBUILD), KBUILD.replace(old, new_text))
+        stops(name, text, update.pin_kbuild, c, "0" * 40, "v1", 30701)
+
+
+def stops(name, text, fn, *args):
+    try:
+        quiet(fn, *args)
+        check(f"{name} stops the update", False)
+    except update.Stop as e:
+        check(f"{name} stops the update", text in str(e))
+
+
+def t_watch(tmp):
+    w = World(os.path.join(tmp, "watch"))
+    same = w.sus
+    docs = w.author(w.susfs, "docs", **{"README.md": ["x"]})
+    code = w.author(w.susfs, "code only", **{"kernel_patches/fs/susfs.c": ["new"]})
+    header = w.author(w.susfs, "header only", **{"kernel_patches/include/linux/susfs.h": ["new"]})
+    patch = w.susfs_release("v1.2.0", "hook three")
+    for a, b, want, name in ((same, docs, False, "documentation"), (docs, code, True, "fs/"), (code, header, True, "include/"),
+                             (header, patch, True, "the kernel patch")):
+        check(f"watcher: SUSFS change in {name} counts: {want}", watch.susfs_kernel_changed(w.susfs, a, b) is want)
+    real = {n: getattr(watch, n) for n in ("ls_remote", "latest_release", "susfs_kernel_changed", "sublevel", "http")}
+    real_run, real_argv = watch.subprocess.run, sys.argv
+    releases = [{"tag_name": "v3", "draft": True}, {"tag_name": "v2", "prerelease": True}, {"tag_name": "nightly"}, {"tag_name": "v1"}]
+    out = os.path.join(tmp, "watch.out")
+    try:
+        watch.subprocess.run = lambda cmd, **k: (subprocess.CompletedProcess(cmd, 128) if "diff" in cmd else real_run(cmd, **k))
+        try:
+            watch.susfs_kernel_changed(w.susfs, same, docs)
+            check("watcher: a failed comparison is an error", False)
+        except SystemExit:
+            check("watcher: a failed comparison is an error", True)
+        watch.subprocess.run = lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, f"{'1' * 40}\tt\n{'2' * 40}\tt^{{}}\n")
+        check("watcher: an annotated tag gives its commit", watch.ls_remote("u", "t") == "2" * 40)
+        watch.subprocess.run = real_run
+        watch.http = lambda _req: json.dumps(releases).encode()
+        check("watcher: drafts, pre-releases and other tags are no release", watch.latest_release("a/b") == "v1")
+        watch.ls_remote = lambda url, ref: ("3" if "/tags/" in ref else "4" if "susfs" in url else "5") * 40
+        watch.latest_release = lambda _repo: "v9.9.9"
+        watch.susfs_kernel_changed = lambda *_a: True
+        watch.sublevel = lambda *_a: gates.PINS["base"]["sublevel"] + 1
+        sys.argv = ["watch.py", "--github-output", out]
+        quiet(watch.main)
+        got = dict(line.split("=", 1) for line in open(out).read().splitlines())
+        check("watcher: tells the next jobs what to build", got["changed"] == "linux susfs bakasu" and got["bakasu_tag"] == "v9.9.9"
+              and got["susfs"] == "4" * 40 and got["base"] == "5" * 40 and got["bakasu"] == "3" * 40)
+        check("watcher: the key names all three upstreams", got["key"] == f"{'5' * 12} {'4' * 12} v9.9.9")
+    finally:
+        watch.subprocess.run, sys.argv = real_run, real_argv
+        for n, fn in real.items():
+            setattr(watch, n, fn)
+    try:
+        watch.parse_sublevel("VERSION = 6\nPATCHLEVEL = 6\nSUBLEVEL = 7\n")
+        check("watcher: another Linux series is an error", False)
+    except SystemExit:
+        check("watcher: another Linux series is an error", True)
+
+
+def t_accept(_tmp):
+    """What the job with write access takes from the build job."""
+    old = json.loads(json.dumps(gates.PINS))
+    new = json.loads(json.dumps(old))
+    new["source"].update(branch="android14-6.1.999", sha="a" * 40, commits=3)
+    new["base"].update(sha="b" * 40, sublevel=999)
+    new["bakasu"].update(tag="v9.0.0", sha="c" * 40, version_code=99999)
+    new["susfs"].update(sha="d" * 40, version="v9.9.9")
+    new["own_commits"].popitem()
+    seen = ("b" * 40, "d" * 40, "c" * 40, "v9.0.0")
+    xml = f'<project name="common" revision="{old["base"]["sha"]}"/><project name="x" revision="{"1" * 40}"/>'
+    moved = xml.replace(old["base"]["sha"], "b" * 40)
+    check("release job takes a normal update", accept.problems(old, new, xml, moved, seen) == [])
+    check("release job takes unchanged pins", accept.problems(old, old, xml, xml, (
+        old["base"]["sha"], old["susfs"]["sha"], old["bakasu"]["sha"], old["bakasu"]["tag"])) == [])
+
+    def broken(change):
+        pins = json.loads(json.dumps(new))
+        change(pins)
+        return accept.problems(old, pins, xml, moved, seen)
+    for name, change in {
+            "another AnyKernel3": lambda p: p["anykernel3"].update(commit="e" * 40),
+            "another BakaSU address": lambda p: p["bakasu"].update(url="https://example.org/x"),
+            "a new commit on the reviewed list": lambda p: p["own_commits"].update(sneaky={"files": ["a.c"]}),
+            "a reviewed commit with other files": lambda p: next(iter(p["own_commits"].values())).update(files=["a.c"]),
+            "a looser gate": lambda p: p.update(size_tolerance_percent=90),
+            "a new key": lambda p: p.update(extra=1),
+            "a missing key": lambda p: p.pop("susfs"),
+            "a commit the watch job did not see": lambda p: p["susfs"].update(sha="f" * 40),
+            "a branch name with shell characters": lambda p: p["source"].update(branch="android14-6.1.1$(id)"),
+            "a commit count that is no number": lambda p: p["source"].update(commits="1; id")}.items():
+        check(f"release job refuses {name}", broken(change) != [])
+    check("release job refuses another project in the manifest",
+          accept.problems(old, new, xml, moved.replace("1" * 40, "2" * 40), seen) != [])
+
+
+def t_retry(tmp):
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("no network")
+        return "answer"
+    with contextlib.redirect_stderr(io.StringIO()):
+        check("watcher: a network error is tried again", watch.retry(flaky, pauses=(0, 0, 0)) == "answer" and len(calls) == 3)
+        try:
+            watch.retry(subprocess.run, ["false"], check=True, pauses=(0,))
+            check("watcher: a lasting error is an error", False)
+        except subprocess.CalledProcessError:
+            check("watcher: a lasting error is an error", True)
+    count = os.path.join(tmp, "count")
+    for need, want in ((3, 0), (9, 1)):
+        put(count, "")
+        r = subprocess.run(["bash", "-euc", '. "$1"; retry bash -c \'echo x >> "$0"; [ $(wc -l < "$0") -ge "$1" ]\' "$2" "$3"',
+                            "x", os.path.join(HERE, "retry.sh"), count, str(need)],
+                           env=dict(os.environ, RETRY_PAUSES="0 0 0"), capture_output=True)
+        check(f"retry.sh: works at try {need} of 4 -> {'passes' if want == 0 else 'fails'}", r.returncode == want)
+
 
 def t_tooling(tmp):
     pins = gates.PINS
@@ -942,6 +1269,11 @@ def t_tooling(tmp):
           == ([], pins["base"]["sha"], pins["susfs"]["sha"]))
     check("watcher: three upstreams moved",
           watch.decide(pins["base"]["sublevel"] + 1, "1" * 40, True, "2" * 40, "v9") == (["linux", "susfs", "bakasu"], "1" * 40, "2" * 40))
+    b = pins["bakasu"]
+    with contextlib.redirect_stderr(io.StringIO()) as err:
+        check("watcher: a moved BakaSU tag keeps the commit we checked",
+              watch.bakasu_commit(b["tag"], "3" * 40, b) == b["sha"] and "::warning::" in err.getvalue())
+    check("watcher: a new BakaSU tag brings its commit", watch.bakasu_commit("v9", "3" * 40, b) == "3" * 40)
     check("watcher: reads the Linux version", watch.parse_sublevel("VERSION = 6\nPATCHLEVEL = 1\nSUBLEVEL = 7\n") == 7)
     changelog = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
     newest = re.search(r"^## (\S+)$", changelog, re.M)
@@ -965,14 +1297,21 @@ def t_tooling(tmp):
     check("gates.py: nothing run is not a pass", r.returncode != 0 and "SKIP" in r.stdout)
     r = run("--only", "N8")
     check("gates.py: a missing emulator log fails", r.returncode == 1 and "N8 FAIL" in r.stdout)
+    empty, report = os.path.join(tmp, "empty"), os.path.join(tmp, "report.json")
+    os.makedirs(empty)
+    r = run("--mode", "ci", "--dist", empty, "--report", report,
+            *(x for k in ("src", "pkg", "ak3", "upstream", "bakasu", "susfs", "mainline", "qemu-log") for x in ("--" + k, empty)))
+    results = {x["id"]: x["ok"] for x in json.load(open(report))["results"]}
+    check("gates.py: CI runs every gate but N3, and empty input fails them all",
+          r.returncode == 1 and set(results) == set(gates.GATES) - {"N3"} and not any(results.values()))
 
 
 def main():
     tmp = tempfile.mkdtemp()
     try:
-        for test in (t_source, t_modules, t_protected, t_hooks, t_cert, t_signatures, t_config, t_lz4,
-                     t_package, t_history, t_update, t_manifest, t_markers, t_exports, t_names, t_lookups, t_layout, t_blkcg,
-                     t_susfs, t_qemu, t_tooling):
+        for test in (t_source, t_modules, t_references, t_protected, t_hooks, t_cert, t_signatures, t_config, t_lz4,
+                     t_package, t_history, t_update, t_update_run, t_watch, t_accept, t_retry, t_manifest,
+                     t_markers, t_exports, t_names, t_lookups, t_layout, t_blkcg, t_susfs, t_qemu, t_tooling):
             test(tmp)
     finally:
         shutil.rmtree(tmp)

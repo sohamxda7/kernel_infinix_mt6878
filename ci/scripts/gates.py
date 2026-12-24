@@ -47,6 +47,7 @@ SERVER_ONLY = ("N3",)
 LZ4_LEGACY_MAGIC = bytes.fromhex("02214c18")
 # Boot partition is 64 MiB; header page, GKI signature block and AVB data need room too.
 BOOT_KERNEL_MAX = 64 * 1024 * 1024 - 4096 - 16384 - 1024 * 1024
+ZIP_MAX = 50 * 1024 * 1024
 GATES = {}
 
 
@@ -426,7 +427,7 @@ def g_ak3(dist, pkg, ak3):
     script = z.read("anykernel.sh").decode()
     devices = all(f"={d}\n" in script for p in PINS["phones"].values() for d in p["device_names"])
     same_kernel = z.read("Image.lz4") == read_bytes(os.path.join(dist, "Image.lz4"))
-    size_ok = os.path.getsize(zips[0]) < 50 * 1024 * 1024
+    size_ok = os.path.getsize(zips[0]) < ZIP_MAX
     fits = z.getinfo("Image.lz4").file_size <= BOOT_KERNEL_MAX
     required = {"anykernel.sh", "Image.lz4", "META-INF/com/google/android/update-binary",
                 "META-INF/com/google/android/updater-script", "tools/ak3-core.sh", "tools/magiskboot", "tools/busybox"}

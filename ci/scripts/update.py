@@ -71,6 +71,12 @@ def version_code(bakasu, sha):
     return 30000 + int(git(bakasu, "rev-list", "--count", sha)) + 700
 
 
+def newer_bakasu(bakasu, sha, tag, pinned):
+    """Only ever go forward: a release for an older line, or a pulled one, is not an update."""
+    if sha != pinned["sha"] and version_code(bakasu, sha) <= pinned["version_code"]:
+        raise Stop(f"BakaSU {tag} is not newer than the pinned {pinned['tag']}")
+
+
 def bakasu_files(bakasu, sha):
     """The imported part of a BakaSU release: one "mode type id<tab>path" per file."""
     files = git(bakasu, "ls-tree", "-r", sha, "--", *BAKASU_PARTS).splitlines()
@@ -263,7 +269,10 @@ def main():
             or not re.fullmatch(r"\d{8}", a.date) or not re.fullmatch(r"v[0-9][0-9A-Za-z._-]*", a.bakasu_tag):
         raise SystemExit("bad arguments")
     taken = set(open(a.tags).read().split()) if a.tags else set()
+    with open(CHANGELOG) as f:
+        taken |= set(re.findall(r"^## (\S+)$", f.read(), re.M))
     try:
+        newer_bakasu(a.bakasu, a.bakasu_sha, a.bakasu_tag, pins["bakasu"])
         commits = git(a.kernel, "rev-list", "--reverse", "--topo-order",
                       f"{pins['base']['sha']}..{pins['source']['sha']}").split()
         if not commits:

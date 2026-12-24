@@ -12,7 +12,9 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
+import time
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -20,9 +22,25 @@ PINS = json.load(open(os.path.join(ROOT, "ci", "pins.json")))
 SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
+def retry(fn, *args, pauses=(20, 60, 180), **kwargs):
+    """Call fn; a network command gets three more tries."""
+    for pause in pauses:
+        try:
+            return fn(*args, **kwargs)
+        except (OSError, subprocess.SubprocessError) as e:  # URLError is an OSError
+            print(f"next try in {pause}s: {e}", file=sys.stderr)
+            time.sleep(pause)
+    return fn(*args, **kwargs)
+
+
+def http(req):
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read()
+
+
 def ls_remote(url, ref):
-    out = subprocess.run(["git", "ls-remote", url, ref, ref + "^{}"], capture_output=True, text=True,
-                         check=True, timeout=300).stdout.split()
+    out = retry(subprocess.run, ["git", "ls-remote", url, ref, ref + "^{}"], capture_output=True, text=True,
+                check=True, timeout=300).stdout.split()
     # an annotated tag has two lines; the last one (^{}) is the commit
     if not out or not SHA40.fullmatch(out[-2]):
         raise SystemExit(f"{ref} not found at {url}")
@@ -35,19 +53,17 @@ def latest_release(repo):
     token = os.environ.get("GH_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=60) as r:
-        for release in json.load(r):
-            tag = release.get("tag_name", "")
-            if not release.get("draft") and not release.get("prerelease") and re.fullmatch(r"v[0-9][0-9A-Za-z._-]*", tag):
-                return tag
+    for release in json.loads(retry(http, req)):
+        tag = release.get("tag_name", "")
+        if not release.get("draft") and not release.get("prerelease") and re.fullmatch(r"v[0-9][0-9A-Za-z._-]*", tag):
+            return tag
     raise SystemExit(f"no stable release found for {repo}")
 
 
 def sublevel(url, sha):
     """SUBLEVEL of the Linux tree at one commit, read from its Makefile."""
     req = urllib.request.Request(f"{url}/+/{sha}/Makefile?format=TEXT", headers={"User-Agent": "kernel-upstream-watcher"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return parse_sublevel(base64.b64decode(r.read()).decode())
+    return parse_sublevel(base64.b64decode(retry(http, req)).decode())
 
 
 def parse_sublevel(makefile):
@@ -60,14 +76,23 @@ def parse_sublevel(makefile):
 SUSFS_KERNEL = ("kernel_patches/50_add_susfs_in_gki-android14-6.1.patch", "kernel_patches/fs", "kernel_patches/include")
 
 
-def susfs_kernel_changed(url, branch, pin, head):
+def susfs_kernel_changed(url, pin, head):
+    # just the two commits: works after a rewritten branch too, and the history is 780 MB
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["git", "clone", "-q", "--bare", "--single-branch", "--branch", branch, url, tmp],
-                       check=True, timeout=600)
-        r = subprocess.run(["git", "-C", tmp, "diff", "--quiet", pin, head, "--", *SUSFS_KERNEL])
+        subprocess.run(["git", "init", "-q", "--bare", tmp], check=True, timeout=60)
+        retry(subprocess.run, ["git", "-C", tmp, "fetch", "-q", "--no-tags", "--depth=1", url, pin, head], check=True, timeout=600)
+        r = subprocess.run(["git", "-C", tmp, "diff", "--no-renames", "--quiet", pin, head, "--", *SUSFS_KERNEL])
     if r.returncode not in (0, 1):
         raise SystemExit("cannot compare the SUSFS commits")
     return r.returncode == 1
+
+
+def bakasu_commit(tag, sha, pinned):
+    """A published tag has to stay where it is. If it moves, keep the commit we checked."""
+    if tag == pinned["tag"] and sha != pinned["sha"]:
+        print(f"::warning::BakaSU tag {tag} moved to {sha}, keeping the pinned {pinned['sha']}", file=sys.stderr)
+        return pinned["sha"]
+    return sha
 
 
 def decide(level, head, susfs_changed, susfs_head, bakasu_tag):
@@ -93,9 +118,9 @@ def main():
     head = ls_remote(b["url"], f"refs/heads/{b['branch']}")
     level = b["sublevel"] if head == b["sha"] else sublevel(b["url"], head)
     susfs_head = ls_remote(s["url"], f"refs/heads/{s['branch']}")
-    changed = susfs_head != s["sha"] and susfs_kernel_changed(s["url"], s["branch"], s["sha"], susfs_head)
+    changed = susfs_head != s["sha"] and susfs_kernel_changed(s["url"], s["sha"], susfs_head)
     tag = latest_release(PINS["bakasu"]["repo"])
-    bakasu = ls_remote(PINS["bakasu"]["url"], f"refs/tags/{tag}")
+    bakasu = bakasu_commit(tag, ls_remote(PINS["bakasu"]["url"], f"refs/tags/{tag}"), PINS["bakasu"])
     moved, base, susfs = decide(level, head, changed, susfs_head, tag)
     out = dict(changed=" ".join(moved), base=base, susfs=susfs, bakasu=bakasu, bakasu_tag=tag,
                key=f"{base[:12]} {susfs[:12]} {tag}")

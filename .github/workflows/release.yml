@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   watch:
+    name: Look for new upstreams
     if: >-
       github.ref == 'refs/heads/main' && !github.event.repository.fork
       && (github.event_name != 'schedule' || vars.AUTO_RELEASE == 'true')
@@ -42,7 +43,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      issues: read
+      issues: read  # an open alert stops the schedule
     outputs:
       go: ${{ steps.decide.outputs.go }}
       publish: ${{ steps.decide.outputs.publish }}
@@ -73,7 +74,8 @@ jobs:
           # only alerts opened by this workflow count, not issues with a look-alike title
           stopped=$(gh issue list --repo "$REPO" --app github-actions --state open --limit 200 --json title --jq '.[].title')
           new=false
-          if [ -n "$CHANGED" ] || ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then new=true; fi
+          released=$(gh release list --repo "$REPO" --limit 1000 --json tagName --jq '.[].tagName')
+          if [ -n "$CHANGED" ] || ! grep -qxF -- "$tag" <<< "$released"; then new=true; fi
           go=$new publish=$new
           if [ "$EVENT" = workflow_dispatch ]; then
             go=true
@@ -81,12 +83,18 @@ jobs:
           elif [[ $stopped == *"$KEY"* ]]; then
             go=false
           fi
+          # this run may have waited for another one that moved main
+          if [ "$(git ls-remote "https://github.com/$REPO" refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            go=false publish=false
+            echo "main moved while this run waited, the next run takes over." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "Moved upstream: ${CHANGED:-nothing}. Newest changelog entry: $tag. Build: $go. Publish: $publish." \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
   build:
+    name: Build and check
     needs: watch
     if: needs.watch.outputs.go == 'true'
     runs-on: ubuntu-24.04
@@ -110,8 +118,9 @@ jobs:
 
       - name: Install tools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends repo lz4 openssl patch cpio qemu-system-arm
+          . ci/scripts/retry.sh
+          retry sudo apt-get update -q
+          retry sudo apt-get install -y -q --no-install-recommends repo lz4 openssl patch cpio qemu-system-arm
 
       - name: Self-tests (every gate must be able to fail)
         run: python3 -I -B ci/scripts/selftest.py
@@ -124,9 +133,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          . ci/scripts/retry.sh
           common=$WORK/src/common
-          git -C "$common" fetch -q --no-tags --depth=1 https://android.googlesource.com/kernel/common "$BASE"
-          git -C "$WORK/susfs4ksu" fetch -q --no-tags --depth=1 https://gitlab.com/simonpunk/susfs4ksu "$SUSFS"
+          retry git -C "$common" fetch -q --no-tags --depth=1 https://android.googlesource.com/kernel/common "$BASE"
+          retry git -C "$WORK/susfs4ksu" fetch -q --no-tags --depth=1 https://gitlab.com/simonpunk/susfs4ksu "$SUSFS"
           git ls-remote --tags "$SOURCE_URL" | sed 's|.*refs/tags/||' > "$WORK/tags"
           python3 -I -B ci/scripts/update.py --kernel "$common" --bakasu "$WORK/BakaSU" --susfs "$WORK/susfs4ksu" \
             --base "$BASE" --susfs-sha "$SUSFS" --bakasu-sha "$BAKASU" --bakasu-tag "$BAKASU_TAG" \
@@ -166,7 +176,7 @@ jobs:
 
       - name: Collect the release
         run: |
-          cp -- "$WORK"/pkg/release/*.zip "$WORK/pkg/NOTES.md" ci/pins.json ci/manifest.xml CHANGELOG.md out/
+          cp -- "$WORK"/pkg/release/*.zip "$WORK/pkg/NOTES.md" "$WORK/pkg/TITLE" ci/pins.json ci/manifest.xml CHANGELOG.md out/
           if [ -n "$CHANGED" ]; then
             branch=$(python3 -I -c 'import json;print(json.load(open("ci/pins.json"))["source"]["branch"])')
             git -C "$WORK/src/common" bundle create "$PWD/out/source.bundle" "$BASE..$branch"
@@ -178,6 +188,7 @@ jobs:
           name: release
           path: out/
           retention-days: 14
+          overwrite: true  # a second attempt of the same run
           if-no-files-found: error
 
       - name: Keep the gate report, config and logs, even on failure
@@ -192,22 +203,27 @@ jobs:
             ${{ env.WORK }}/dist/kernel.config
             ${{ env.WORK }}/dist/btf-diff.txt
           retention-days: 30
+          overwrite: true
           if-no-files-found: ignore
 
   release:
+    name: Release
     needs: [watch, build]
     if: needs.watch.outputs.publish == 'true' && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write  # push the branch and pins, create the release
+      id-token: write  # sign the build provenance
+      attestations: write  # store it
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       CHANGED: ${{ needs.watch.outputs.changed }}
       BASE: ${{ needs.watch.outputs.base }}
+      SUSFS: ${{ needs.watch.outputs.susfs }}
+      BAKASU: ${{ needs.watch.outputs.bakasu }}
+      BAKASU_TAG: ${{ needs.watch.outputs.bakasu_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -226,10 +242,20 @@ jobs:
           branch=$(python3 -I -c 'import json;print(json.load(open("out/pins.json"))["source"]["branch"])')
           sha=$(python3 -I -c 'import json;print(json.load(open("out/pins.json"))["source"]["sha"])')
           [[ $branch =~ ^android14-6\.1\.[0-9]+(-[0-9]{8}(-[0-9]+)?)?$ && $sha =~ ^[0-9a-f]{40}$ && $BASE =~ ^[0-9a-f]{40}$ ]]
+          # a second attempt after the push went through has nothing left to push
+          git fetch -q --no-tags --depth=1 "$url" main
+          if [ "$(git ls-remote "$url" "refs/heads/$branch" | cut -f1)" = "$sha" ] \
+              && git show FETCH_HEAD:ci/pins.json | cmp -s - out/pins.json \
+              && git show FETCH_HEAD:CHANGELOG.md | cmp -s - out/CHANGELOG.md; then
+            echo "pushed by an earlier attempt"; exit 0
+          fi
+          # the build job ran upstream code: take only the changes an update has to make
+          python3 -I -B ci/scripts/accept.py out
           git clone -q --bare --single-branch --branch "$old" "$url" kernel.git
           git -C kernel.git fetch -q --no-tags https://android.googlesource.com/kernel/common "$BASE"
           git -C kernel.git fetch -q "$PWD/out/source.bundle" "refs/heads/$branch:refs/heads/$branch"
           [ "$(git -C kernel.git rev-parse "refs/heads/$branch")" = "$sha" ]
+          git -C kernel.git merge-base --is-ancestor "$BASE" "$sha"
           # main may have moved during the build: go on only if nothing we checked with has changed
           git fetch -q --no-tags --depth=2147483647 "$url" main
           git diff --quiet HEAD FETCH_HEAD -- ci CHANGELOG.md .github
@@ -253,16 +279,19 @@ jobs:
           tag=$(cat out/tag)
           [[ $tag =~ ^6\.1\.[0-9]+-[0-9]{8}(-[0-9]+)?$ ]]
           sha=$(python3 -I -c 'import json;print(json.load(open("out/pins.json"))["source"]["sha"])')
-          title=$(python3 -I -c 'import json;p=json.load(open("out/pins.json"));print("Linux 6.1.%s · BakaSU %s · SUSFS %s" % (p["base"]["sublevel"],p["bakasu"]["tag"],p["susfs"]["version"]))')
-          gh release create "$tag" --repo "$REPO" --target "$sha" --prerelease --title "$title" --notes-file out/NOTES.md out/*.zip
+          # a tag left over from a deleted release would make it point at other source code
+          have=$(git ls-remote "https://github.com/$REPO" "refs/tags/$tag" | cut -f1)
+          [ -z "$have" ] || [ "$have" = "$sha" ] || { echo "tag $tag exists on another commit" >&2; exit 1; }
+          gh release create "$tag" --repo "$REPO" --target "$sha" --prerelease --title "$(cat out/TITLE)" --notes-file out/NOTES.md out/*.zip
 
   alert:
+    name: Report a stopped run
     needs: [watch, build, release]
     if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      issues: write
+      issues: write  # open or comment the alert
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}

@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Find upstream changes since the pins in ci/pins.json. It changes and builds nothing.
+
+A new release is due when Google's android14-6.1-lts has a new Linux version, when SUSFS
+changes its kernel code, or when BakaSU has a new stable release. Anything else upstream
+(a small push on the same Linux version, SUSFS userspace) waits for the next of these.
+usage: watch.py [--github-output FILE]
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import tempfile
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PINS = json.load(open(os.path.join(ROOT, "ci", "pins.json")))
+SHA40 = re.compile(r"[0-9a-f]{40}")
+
+
+def ls_remote(url, ref):
+    out = subprocess.run(["git", "ls-remote", url, ref, ref + "^{}"], capture_output=True, text=True,
+                         check=True, timeout=300).stdout.split()
+    # an annotated tag has two lines; the last one (^{}) is the commit
+    if not out or not SHA40.fullmatch(out[-2]):
+        raise SystemExit(f"{ref} not found at {url}")
+    return out[-2]
+
+
+def latest_release(repo):
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                                 headers={"User-Agent": "kernel-upstream-watcher"})
+    token = os.environ.get("GH_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        for release in json.load(r):
+            tag = release.get("tag_name", "")
+            if not release.get("draft") and not release.get("prerelease") and re.fullmatch(r"v[0-9][0-9A-Za-z._-]*", tag):
+                return tag
+    raise SystemExit(f"no stable release found for {repo}")
+
+
+def sublevel(url, sha):
+    """SUBLEVEL of the Linux tree at one commit, read from its Makefile."""
+    req = urllib.request.Request(f"{url}/+/{sha}/Makefile?format=TEXT", headers={"User-Agent": "kernel-upstream-watcher"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return parse_sublevel(base64.b64decode(r.read()).decode())
+
+
+def parse_sublevel(makefile):
+    ver = [int(re.search(rf"^{k} = (\d+)$", makefile, re.M).group(1)) for k in ("VERSION", "PATCHLEVEL", "SUBLEVEL")]
+    if ver[:2] != [6, 1]:
+        raise SystemExit(f"not Linux 6.1: {ver}")
+    return ver[2]
+
+
+SUSFS_KERNEL = ("kernel_patches/50_add_susfs_in_gki-android14-6.1.patch", "kernel_patches/fs", "kernel_patches/include")
+
+
+def susfs_kernel_changed(url, branch, pin, head):
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "clone", "-q", "--bare", "--single-branch", "--branch", branch, url, tmp],
+                       check=True, timeout=600)
+        r = subprocess.run(["git", "-C", tmp, "diff", "--quiet", pin, head, "--", *SUSFS_KERNEL])
+    if r.returncode not in (0, 1):
+        raise SystemExit("cannot compare the SUSFS commits")
+    return r.returncode == 1
+
+
+def decide(level, head, susfs_changed, susfs_head, bakasu_tag):
+    """(names of the upstreams that call for a release, base commit, SUSFS commit) to build."""
+    moved = []
+    base, susfs = PINS["base"]["sha"], PINS["susfs"]["sha"]
+    if level > PINS["base"]["sublevel"]:
+        moved.append("linux")
+        base = head
+    if susfs_changed:
+        moved.append("susfs")
+        susfs = susfs_head
+    if bakasu_tag != PINS["bakasu"]["tag"]:
+        moved.append("bakasu")
+    return moved, base, susfs
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
+    a = ap.parse_args()
+    b, s = PINS["base"], PINS["susfs"]
+    head = ls_remote(b["url"], f"refs/heads/{b['branch']}")
+    level = b["sublevel"] if head == b["sha"] else sublevel(b["url"], head)
+    susfs_head = ls_remote(s["url"], f"refs/heads/{s['branch']}")
+    changed = susfs_head != s["sha"] and susfs_kernel_changed(s["url"], s["branch"], s["sha"], susfs_head)
+    tag = latest_release(PINS["bakasu"]["repo"])
+    bakasu = ls_remote(PINS["bakasu"]["url"], f"refs/tags/{tag}")
+    moved, base, susfs = decide(level, head, changed, susfs_head, tag)
+    out = dict(changed=" ".join(moved), base=base, susfs=susfs, bakasu=bakasu, bakasu_tag=tag,
+               key=f"{base[:12]} {susfs[:12]} {tag}")
+    if a.github_output:
+        with open(a.github_output, "a") as f:
+            f.writelines(f"{k}={v}\n" for k, v in out.items())
+    print(json.dumps(out, indent=1))
+
+
+if __name__ == "__main__":
+    main()

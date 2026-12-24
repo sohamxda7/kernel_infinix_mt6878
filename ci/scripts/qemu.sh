@@ -67,8 +67,9 @@ chmod 755 "$tmp/root/init"
 echo "T_IMAGE_SHA $(sha256sum "$image" | cut -d' ' -f1)" >"$out"
 rc=0
 # shellcheck disable=SC2086
-timeout -s KILL 900 "$QEMU" ${QEMU_ARGS:-} -M virt -cpu "${QEMU_CPU:-cortex-a57}" -smp 4 -m 2048 -nographic -no-reboot \
+timeout -s KILL 900 "$QEMU" ${QEMU_ARGS:-} -M virt -cpu "${QEMU_CPU:-cortex-a57}" -smp 4 -m 2048 -nic none -nographic -no-reboot \
   -kernel "$image" -initrd "$tmp/initramfs.cpio.gz" \
   -append "console=ttyAMA0 earlycon=pl011,0x9000000 loglevel=4 panic=-1" >>"$out" 2>&1 || rc=$?
 grep -a 'T_' "$out" || true
 echo "qemu exit $rc"
+grep -aq '^T_END' "$out" || { echo "the emulator did not finish:"; tail -20 "$out"; exit 1; }

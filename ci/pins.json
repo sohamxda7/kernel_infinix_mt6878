@@ -28,7 +28,7 @@
   "url": "https://github.com/osm0sis/AnyKernel3",
   "commit": "41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
  },
- "anykernel_template_sha256": "19a6c1baf4e992bca997558e24caa2f5ddaf15cf9248edfd459d0395dc82bce6",
+ "anykernel_template_sha256": "1be5c23b2da709b6c2da02a107fbd3da9c5d7d7c9a87e0ccd2e8bee001af9595",
  "manifest_url": "https://android.googlesource.com/kernel/manifest",
  "manifest_branch": "common-android14-6.1-lts",
  "android_branch": "android14-6.1",

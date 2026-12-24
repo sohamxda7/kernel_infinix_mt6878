@@ -409,6 +409,15 @@ def script_problems(script):
         bad.append("firmware check with abort not found")
     if len(flashes) != 1 or (guard and flashes[0] < guard.end()):
         bad.append(f"{len(flashes)} flash_boot, want one after the firmware check")
+    flash = flashes[0] if flashes else 0
+    saved = re.search(r'^cmp -s "\$BOOTIMG" "\$backup" \|\| \{[^}\n]*\babort [^}\n]*\};$', code, re.M)
+    if not saved or saved.end() > flash:
+        bad.append("the old boot image is not saved and compared before the flash")
+    read_back = re.search(r'^if ! written "\$AKHOME/boot-new\.img" 0 \|\| ! written "\$AKHOME/Image\.lz4" 4096; then$', code, re.M)
+    if not read_back or read_back.start() < flash:
+        bad.append("the flashed image is not read back and compared")
+    if re.findall(r'[^|;\n]*>\s*"?\$\{?BLOCK\b[^;\n]*', code) != [' cat "$BOOTIMG" > "$BLOCK"']:
+        bad.append("a write to the boot partition that is not the old image going back")
     other = re.search(AK3_OTHER_WRITES, code)
     if other:
         bad.append(f"another write command: {other.group(0)}")

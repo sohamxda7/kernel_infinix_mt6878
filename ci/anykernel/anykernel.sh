@@ -1,7 +1,8 @@
 # shellcheck shell=sh disable=SC1091,SC2034,SC2154,SC2289
 # (sourced by AnyKernel3's update-binary; its variables come from ak3-core.sh)
 ### AnyKernel3 script for the Infinix Note 50s 5G+ (X6870) and Note 50x 5G (X6857B)
-## Kernel only: replaces the kernel in boot of the running slot. Nothing else is touched.
+## Kernel only: replaces the kernel in boot of the running slot, after saving the old boot image
+## to /sdcard/Predator. Nothing else is touched.
 
 ### AnyKernel setup
 # global properties
@@ -77,8 +78,42 @@ case " $checked " in
   *) abort "This kernel is checked only for stock firmware @FIRMWARE_NAME@ (vendor_dlkm $checked); yours is $fw. Aborting...";;
 esac;
 
+# 5. Save the boot image that is there now. No saved copy, no flash.
+# /data/media/0 is /sdcard, by the path that works in an app's root shell and in recovery alike.
+# In a recovery that cannot decrypt the storage, the folder Android is not there under its name.
+store=/data/media/0;
+[ -d "$store/Android" ] || abort "The internal storage is not readable here, so your boot image cannot be saved. Flash from the running system instead. Aborting...";
+old=$(strings "$SPLITIMG/kernel" | sed -n 's/^Linux version \([0-9A-Za-z._+-]*\) .*/\1/p' | head -n1);
+name="boot$SLOT-${old:-unknown}-$(sha256sum "$BOOTIMG" | cut -c1-8).img";
+backup="$store/Predator/$name";
+mkdir -p "$store/Predator";
+cmp -s "$BOOTIMG" "$backup" || cp -f "$BOOTIMG" "$backup";
+sync;
+echo 3 > /proc/sys/vm/drop_caches; # compare with what is stored, not with what is cached
+cmp -s "$BOOTIMG" "$backup" || { rm -f "$backup"; abort "Your boot image could not be saved (64 MB needed). Aborting..."; };
+chown 1023:1023 "$store/Predator" "$backup"; # media_rw, so that file managers can show it
+chmod 775 "$store/Predator";
+chmod 664 "$backup";
+ui_print "Saved your current boot: /sdcard/Predator/$name" "Keep a copy of it on a computer.";
+
+# 6. Flash, read it back and compare. If it is not what was written, the old image goes back.
+# written <file> <offset>: does the partition hold this file at this offset?
+written() {
+  [ -s "$1" ] || return 1;
+  sync;
+  echo 3 > /proc/sys/vm/drop_caches;
+  tail -c "+$(($2 + 1))" "$BLOCK" | head -c "$(wc -c < "$1")" | cmp -s - "$1";
+}
 ui_print "Flashing the kernel to boot$SLOT";
-flash_boot; # repack with the new kernel only and flash
+# repack with the new kernel only and flash; in a subshell, so that a failure gets here too
+(flash_boot) || rm -f "$AKHOME/boot-new.img";
+# the kernel of a header v4 image starts at 4096: a cut-off image does not pass as a good one
+if ! written "$AKHOME/boot-new.img" 0 || ! written "$AKHOME/Image.lz4" 4096; then
+  written "$BOOTIMG" 0 || cat "$BOOTIMG" > "$BLOCK";
+  written "$BOOTIMG" 0 && abort "The new kernel could not be written. Your old boot is in place. Aborting...";
+  abort "boot$SLOT is damaged. Do not reboot: flash /sdcard/Predator/$name to boot$SLOT first. Aborting...";
+fi;
+ui_print "Read back and compared: OK";
 ## end boot install
 
 ui_print " ";

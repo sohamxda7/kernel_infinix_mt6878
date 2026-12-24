@@ -490,8 +490,13 @@ def t_package(tmp):
             ("SLOT_SELECT=active;\n", "", "slot left to AnyKernel3"),
             ("PATCH_VBMETA_FLAG=0;", "PATCH_VBMETA_FLAG=1;", "vbmeta patched"),
             ('  *) abort "This kernel is checked', '  *) ui_print "This kernel is checked', "firmware abort removed"),
-            ("flash_boot; #", "flash_boot; flash_generic vendor_boot; #", "a second write"),
-            ("flash_boot; #", "flash_boot; cat x > /dev/block/by-name/x; #", "a raw block write")):
+            ("(flash_boot) ||", "(flash_boot); flash_generic vendor_boot ||", "a second write"),
+            ("(flash_boot) ||", "(flash_boot); cat x > /dev/block/by-name/x ||", "a raw block write"),
+            ("(flash_boot) ||", "(flash_boot); cat x > $BLOCK ||", "another write to boot"),
+            ('cat "$BOOTIMG" > "$BLOCK"', 'cat "$AKHOME/boot-new.img" > "$BLOCK"', "the wrong image going back"),
+            ('"$backup"; abort "Your', '"$backup"; ui_print "Your', "a flash without a saved boot image"),
+            ('if ! written "$AKHOME/boot-new.img" 0 ||', "if false ||", "no read back"),
+            (' || ! written "$AKHOME/Image.lz4" 4096', "", "the kernel itself is not compared")):
         check(f"script check finds: {name}", old in script and gates.script_problems(script.replace(old, new, 1)) != [])
         tampered("anykernel.sh", script.replace(old, new, 1).encode())
         gate("G10", False, name, dist, pkg, ak3)
@@ -513,8 +518,8 @@ def t_package(tmp):
                 (without('[ "$hdr" = "4" ]'), "header version abort removed"),
                 (without('[ -s "$SPLITIMG/ramdisk.cpio" ]'), "ramdisk abort removed"),
                 (template.replace("supported.versions=", "device.name7=other\nsupported.versions="), "another device"),
-                (template.replace("flash_boot; #", "cp x $BLOCK; flash_boot; #"), "cp onto the block"),
-                (template.replace("flash_boot; #", "cat x > $BLOCK; flash_boot; #"), "redirect onto the block"),
+                (template.replace("(flash_boot) ||", "cp x $BLOCK; (flash_boot) ||"), "cp onto the block"),
+                (template.replace("sync;", "sync; exit 0;", 1), "ends before the flash"),
                 (template.replace('checked="@FIRMWARE@";', 'fw=301600037; checked="@FIRMWARE@";'), "fw overwritten")):
             put(os.path.join(fake_root, "ci/anykernel/anykernel.sh"), edited)
             shutil.rmtree(pkg)

@@ -1,4 +1,4 @@
-# Predator Kernel · Infinix Note 50s 5G+ and Note 50x 5G
+# Predator Kernel · Infinix Note 50s 5G+ and Note 50X 5G+
 
 **Google's newest 6.1 kernel. Tuned for battery and speed. Root built in.**
 One zip for both phones, rebuilt automatically when Linux, SUSFS or BakaSU moves.
@@ -43,7 +43,7 @@ Every release has to pass all of this before it goes out:
 
 The kernel boots and runs on a real phone.
 
-Phones: Note 50s 5G+ (X6870) and Note 50x 5G (X6857B) on stock firmware `160SP03`.
+Phones: Note 50s 5G+ (X6870) and Note 50X 5G+ (X6857 global, X6857B India) on stock firmware `160SP03`.
 
 ## What stays stock
 

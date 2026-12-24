@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write NOTES.md, the release page: what is new, what is inside, how to flash.
+"""Write NOTES.md, the release page, and TITLE: what is new, what is inside, how to flash.
 
 usage: notes.py --pkg PKG --release-tag T --repo-url URL
 PKG/release/ already holds the AnyKernel3 zip (package.py). "What's new" is the entry of
@@ -28,6 +28,14 @@ def entry(tag):
     return m.group(1).strip()
 
 
+def title(tag):
+    """Releases are numbered by their place in CHANGELOG.md, oldest = 1."""
+    with open(os.path.join(package.ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+        tags = re.findall(r"^## (\S+)$", f.read(), re.M)
+    return (f"Release {len(tags) - tags.index(tag)} · Linux 6.1.{PINS['base']['sublevel']} · "
+            f"BakaSU {PINS['bakasu']['tag']} · SUSFS {PINS['susfs']['version']}")
+
+
 def release_notes(tag, digest, repo):
     base, baka, susfs, fw = PINS["base"], PINS["bakasu"], PINS["susfs"], PINS["stock_firmware"]
     branch = PINS["source"]["branch"]
@@ -42,11 +50,13 @@ def release_notes(tag, digest, repo):
 
 | | |
 |---|---|
-| Linux | **6.1.{base['sublevel']}** LTS, Google `{base['branch']}`, Clang {PINS['clang_version']}, **ThinLTO** |
+| Linux | **6.1.{base['sublevel']}** LTS, Google `{base['branch']}` |
+| Build | Clang {PINS['clang_version']}, **ThinLTO**, Google's **AutoFDO** profile |
 | Root | **BakaSU {baka['tag']}** built in, multi-manager support on |
 | Hiding | **SUSFS {susfs['version']}** built in, all hiding features included |
 | Network | **BBR** by default, CUBIC and Reno one command away |
-| Battery and memory | lazy RCU on all cores, sleep-friendly epoll, poll and select, newer MGLRU fixes |
+| Battery | lazy RCU on all cores, waits that do not disturb suspend, shorter alarm wake-ups |
+| Memory and storage | newest MGLRU work, faster cleanup of closed apps, realtime requests first on UFS |
 | Security | CFI, shadow call stack and module signature checks stay on |
 
 ### Flash
@@ -57,7 +67,7 @@ Unlocked bootloader and stock firmware **{fw['name']}** needed; the zip checks t
 2. Flash the zip in a kernel flasher app or custom recovery.
 3. Reboot and install the [BakaSU {baka['tag']} manager](https://github.com/{baka['repo']}/releases/tag/{baka['tag']}).
 
-> Passed the automatic checks, including an emulator boot. That is not a phone boot.
+> Passed every automatic check: the stock modules of both phones, an emulator boot and a clean kernel log.
 
 Source: [`{branch}`]({repo}/tree/{PINS['source']['sha']}) · [all changes]({repo}/blob/main/CHANGELOG.md)
 `sha256 {digest}`
@@ -73,6 +83,8 @@ def write(pkg, release_tag, repo):
         digest = hashlib.sha256(f.read()).hexdigest()
     with open(os.path.join(pkg, "NOTES.md"), "w", encoding="utf-8") as f:
         f.write(release_notes(release_tag, digest, repo.rstrip("/")))
+    with open(os.path.join(pkg, "TITLE"), "w", encoding="utf-8") as f:
+        f.write(title(release_tag) + "\n")
 
 
 def main():
